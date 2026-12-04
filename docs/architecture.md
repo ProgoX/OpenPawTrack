@@ -219,9 +219,29 @@ through Home Assistant ingress (add-on panel in the sidebar).
 | Devices | add tracker, generate key, assign to animal, parameters | M1 (minimal) → M3 |
 | Status | battery, temperature, charging, active tracker (hot-swap), last seen | M2 → M5 |
 | Track history | day/range view, points coloured by age | M5 |
+| Heatmap | where the cat spends its time, by period | M5 |
+| Virtual fences | draw safe and no-go zones; alerts via HA; optional auto-start of search mode on escape | M3 |
+| Navigate to cat | in search mode: own phone position (browser geolocation), distance and bearing to the cat | M3 |
+| Activity and sleep | active minutes per day, rest phases, 14-day baseline, "more/less active than usual" hints | M2 (data) → M5 (views) |
+| Home detection | calibration helper for `HOME_RSSI_DBM` | M2 |
+| LED | "light up" button (slow, fast, steady) | M3 |
+| Export | GPX, GeoJSON, CSV | M5 |
+| Sharing | HA users; read-only share links with expiry for pet sitters | after M5 |
 
 Home Assistant gets entities and notifications (MQTT discovery). The UI is the
 tool for everything about trackers and animals.
+
+### 4.7 Derived features (server-side)
+
+- **Virtual fences:** polygons per animal, typed `safe` or `no_go`. They are
+  evaluated on every fix of the active device. An escape (leaving every safe
+  zone, or entering a no-go zone) raises an MQTT event for HA. If enabled, it
+  queues `SEARCH_START`. Latency in normal mode: up to one cycle (10 min).
+- **Activity:** per-uplink deltas of the activity counter (protocol §5.6) are
+  summed per hour and day. Sleep is the sum of rest phases (`REST` frames
+  plus the `rest_min` field).
+- **Anomaly hints:** today's active minutes compared with the 14-day median.
+  A hint is raised when today deviates by more than ±50 % (configurable).
 
 ## 5. Security and privacy
 

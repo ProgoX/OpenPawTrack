@@ -9,37 +9,46 @@
       "name": "position_fresh_fix",
       "type": "POSITION",
       "seq": 42,
-      "plaintext_hex": "0155938098126b9425b11cfa45e606060904",
-      "frame_hex": "204d3c2b1a2a0000005b74474bd0c97946b3b46fcbb158d595592118dba045",
-      "frame_len": 31,
+      "plaintext_hex": "015593d2048098126b9425b11cfa45e606060904",
+      "frame_hex": "204d3c2b1a2a0000005b7447194c5b8ac0fd915680e84496755623d76d3a2bc3a7",
+      "frame_len": 33,
       "airtime_ms_sf9": 246.8
     },
     {
       "name": "position_no_fix",
       "type": "POSITION",
       "seq": 43,
-      "plaintext_hex": "0145928098126b9425b11cfa45e6060600ff",
-      "frame_hex": "204d3c2b1a2b0000008be5ce56fbfaecfa9e06b8ad96e98e2ab8bfdf4ccfa7",
-      "frame_len": 31,
+      "plaintext_hex": "014592d8048098126b9425b11cfa45e6060600ff",
+      "frame_hex": "204d3c2b1a2b0000008be5ce0e67681f7cd02381e6cff5cdcabe46fe681c7ab214",
+      "frame_len": 33,
       "airtime_ms_sf9": 246.8
     },
     {
       "name": "position_search",
       "type": "POSITION",
       "seq": 44,
-      "plaintext_hex": "015c8cdd9a126b6127b11c2a40e606030b01",
-      "frame_hex": "204d3c2b1a2c000000715ff137e5f859f1a08f3a998902a0ab0c9b29378e35",
-      "frame_len": 31,
+      "plaintext_hex": "015c8c1505dd9a126b6127b11c2a40e606030b01",
+      "frame_hex": "204d3c2b1a2c000000715ff1ff7a37a882ec5f0102d5cee64e0199cba303bfa0ae",
+      "frame_len": 33,
       "airtime_ms_sf9": 246.8
     },
     {
       "name": "rest",
       "type": "REST",
       "seq": 45,
-      "plaintext_hex": "0241912500",
-      "frame_hex": "204d3c2b1a2d0000001c2b8dfdc273cb0faa",
-      "frame_len": 18,
+      "plaintext_hex": "02419116052500",
+      "frame_hex": "204d3c2b1a2d0000001c2b8dcec7b1c7fb91ecb9",
+      "frame_len": 20,
       "airtime_ms_sf9": 185.3
+    },
+    {
+      "name": "position_home",
+      "type": "POSITION",
+      "seq": 50,
+      "plaintext_hex": "01c5901e058098126b9425b11cfa45e606060000",
+      "frame_hex": "204d3c2b1a32000000d82b1a88c5f0fb70f76627dab7cab3fdc8eff3f83c884044",
+      "frame_len": 33,
+      "airtime_ms_sf9": 246.8
     },
     {
       "name": "heartbeat_charging",
@@ -112,6 +121,15 @@
       "frame_hex": "304d3c2b1a080000000c1a6fc6722f79",
       "frame_len": 16,
       "airtime_ms_sf9": 164.9
+    },
+    {
+      "name": "cmd_led",
+      "type": "CMD",
+      "seq": 9,
+      "plaintext_hex": "820603780002",
+      "frame_hex": "304d3c2b1a09000000db3bd738c55b254256b0",
+      "frame_len": 19,
+      "airtime_ms_sf9": 185.3
     }
   ]
 }

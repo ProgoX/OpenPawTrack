@@ -57,6 +57,7 @@ class State(enum.IntFlag):
     FIX_NEW = 1 << 4
     BACKLOG_PENDING = 1 << 5
     TIME_VALID = 1 << 6
+    HOME = 1 << 7
 
 
 class ChargeState(enum.IntEnum):
@@ -72,6 +73,7 @@ class CmdId(enum.IntEnum):
     SET_PARAM = 0x03
     GET_STATUS = 0x04
     REBOOT = 0x05
+    LED = 0x06
 
 
 class Param(enum.IntEnum):
@@ -84,6 +86,17 @@ class Param(enum.IntEnum):
     SEARCH_MIN_BATT_MV = 0x07
     STATUS_INTERVAL_S = 0x08
     SEARCH_BLE = 0x09
+    HOME_RSSI_DBM = 0x0A
+
+
+class LedPattern(enum.IntEnum):
+    OFF = 0
+    BLINK_SLOW = 1   # 1 Hz
+    BLINK_FAST = 2   # 4 Hz
+    STEADY = 3
+
+
+SEARCH_MIN_INTERVAL_S = 3
 
 
 class CmdResult(enum.IntEnum):
@@ -229,10 +242,11 @@ class Position:
     fix: Fix
     sats: int = 0
     ttff_s: int = 0
+    activity: int = 0            # cumulative active time, 5 s units, wraps at 2^16
     TYPE = MsgType.POSITION
 
     def pack_body(self) -> bytes:
-        return (struct.pack("<BB", int(self.state), encode_batt_mv(self.batt_mv))
+        return (struct.pack("<BBH", int(self.state), encode_batt_mv(self.batt_mv), self.activity & 0xFFFF)
                 + self.fix.pack() + struct.pack("<BB", min(self.sats, 255), min(self.ttff_s, 255)))
 
 
@@ -241,10 +255,12 @@ class Rest:
     state: State
     batt_mv: int
     rest_min: int
+    activity: int = 0            # cumulative active time, 5 s units, wraps at 2^16
     TYPE = MsgType.REST
 
     def pack_body(self) -> bytes:
-        return struct.pack("<BBH", int(self.state), encode_batt_mv(self.batt_mv), min(self.rest_min, 0xFFFF))
+        return struct.pack("<BBHH", int(self.state), encode_batt_mv(self.batt_mv),
+                           self.activity & 0xFFFF, min(self.rest_min, 0xFFFF))
 
 
 @dataclass
@@ -325,6 +341,8 @@ class Command:
 
     @staticmethod
     def search_start(duration_s: int = 1800, interval_s: int = 5) -> "Command":
+        if interval_s < SEARCH_MIN_INTERVAL_S:
+            raise ValueError("search interval must be >= 3 s")
         return Command(CmdId.SEARCH_START, struct.pack("<HB", duration_s, interval_s))
 
     @staticmethod
@@ -342,6 +360,10 @@ class Command:
     @staticmethod
     def reboot() -> "Command":
         return Command(CmdId.REBOOT, struct.pack("<H", REBOOT_MAGIC))
+
+    @staticmethod
+    def led(duration_s: int = 60, pattern: "LedPattern" = LedPattern.BLINK_SLOW) -> "Command":
+        return Command(CmdId.LED, struct.pack("<HB", duration_s, int(pattern)))
 
 
 def pack_commands(cmds: list[Command]) -> bytes:
@@ -415,13 +437,13 @@ def decode(key: bytes, frame: bytes) -> tuple[Header, Message]:
     b = pt[1:]
 
     if mtype == MsgType.POSITION:
-        _need(b, 17, "POSITION")
-        st, bt = b[0], b[1]
-        return header, Position(State(st), decode_batt_mv(bt), Fix.unpack_from(b, 2), b[15], b[16])
+        _need(b, 19, "POSITION")
+        st, bt, act = struct.unpack_from("<BBH", b, 0)
+        return header, Position(State(st), decode_batt_mv(bt), Fix.unpack_from(b, 4), b[17], b[18], act)
     if mtype == MsgType.REST:
-        _need(b, 4, "REST")
-        st, bt, rm = struct.unpack("<BBH", b)
-        return header, Rest(State(st), decode_batt_mv(bt), rm)
+        _need(b, 6, "REST")
+        st, bt, act, rm = struct.unpack("<BBHH", b)
+        return header, Rest(State(st), decode_batt_mv(bt), rm, act)
     if mtype == MsgType.HEARTBEAT:
         _need(b, 6, "HEARTBEAT")
         st, bt, ch, tc, ma, mi = struct.unpack("<BBBBBB", b)
@@ -501,3 +523,8 @@ def airtime_ms(payload_len: int, sf: int = 9, bw_hz: int = 125_000, cr: int = 1,
     n = 8 + max(math.ceil((8 * payload_len - 4 * sf + 28 + 16 * int(crc) - 20 * int(implicit_header))
                           / (4 * (sf - 2 * de))) * (cr + 4), 0)
     return ((preamble + 4.25) + n) * tsym * 1000
+
+
+def activity_delta_s(prev: int, cur: int) -> int:
+    """Active seconds between two activity counter readings (handles one wrap)."""
+    return ((cur - prev) & 0xFFFF) * 5

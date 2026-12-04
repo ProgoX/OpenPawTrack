@@ -61,11 +61,12 @@ Notes:
 | Frame | Bytes | Airtime |
 |---|---|---|
 | `REST`, `HEARTBEAT`, `CMD_ACK` | 18–21 | 185 ms |
-| `POSITION`, `STATUS` | 31–33 | 247 ms |
+| `POSITION`, `STATUS` | 33 | 247 ms |
 | `BACKLOG` (6 entries) | 95 | 534 ms |
 | `ACK` (no commands) | 24 | 206 ms (239 ms with 16-symbol preamble) |
 
-Search mode (`POSITION` every 5 s) uses 247/5000 = **4.9 %** duty cycle.
+Search mode (`POSITION` every 5 s) uses 247/5000 = **4.9 %** duty cycle. At the
+minimum interval of 3 s it uses 8.2 %.
 
 ## 3. Frame format
 
@@ -177,7 +178,7 @@ tells the server whether the tracker's clock can be trusted.
 | 4 | `FIX_NEW` | the fix in this frame was acquired in this cycle |
 | 5 | `BACKLOG_PENDING` | unacknowledged fixes are stored |
 | 6 | `TIME_VALID` | tracker clock is synchronised (GPS or `ACK`) |
-| 7 | — | reserved, 0 |
+| 7 | `HOME` | the tracker considers itself at home (§7.4) and skipped the GPS attempt |
 
 ### 5.4 Battery byte (every uplink)
 
@@ -192,6 +193,16 @@ in 0.5 °C steps. `0xFF` = unknown. The source is the nRF52840's on-die
 temperature sensor. It reads the device temperature, which is a mix of fur
 microclimate and ambient air, not the cat's body temperature or the weather.
 
+### 5.6 Activity counter (`POSITION`, `REST`)
+
+`activity` is a `u16` counter of **cumulative active time in 5-second units**.
+It wraps at 2¹⁶ (≈ 91 h). The tracker counts a 5-second window as active when
+the accelerometer reported motion above the activity threshold in it. The
+server computes active time as `((cur − prev) mod 2¹⁶) × 5 s` between two
+received frames, so lost frames lose no activity as long as the gap is shorter
+than 91 h. The counter is kept in RAM and restarts at 0 after a reboot; the
+server detects the restart from the uplink counter jump (§4.3).
+
 ## 6. Messages
 
 The first plaintext byte is the type. Bodies have a fixed length unless stated
@@ -201,8 +212,8 @@ otherwise. Frames with a wrong body length MUST be dropped.
 
 | Type | Dir | Name | Body | Frame |
 |---|---|---|---|---|
-| `0x01` | ↑ | `POSITION` | 17 | 31 |
-| `0x02` | ↑ | `REST` | 4 | 18 |
+| `0x01` | ↑ | `POSITION` | 19 | 33 |
+| `0x02` | ↑ | `REST` | 6 | 20 |
 | `0x03` | ↑ | `HEARTBEAT` | 6 | 20 |
 | `0x04` | ↑ | `BACKLOG` | 3 + 13·n (n = 1..6) | 30..95 |
 | `0x05` | ↑ | `STATUS` | 19 | 33 |
@@ -220,15 +231,17 @@ A type sent in the wrong direction MUST be dropped.
 |---|---|---|
 | 0 | 1 | state |
 | 1 | 1 | batt |
-| 2 | 4 | `fix_time` (u32) |
-| 6 | 4 | `lat_e7` (i32) |
-| 10 | 4 | `lon_e7` (i32) |
-| 14 | 1 | `hacc_m`: horizontal accuracy in m, 255 = ≥255 / unknown |
-| 15 | 1 | `sats`: satellites used |
-| 16 | 1 | `ttff_s`: time to fix in this cycle, 255 = timeout |
+| 2 | 2 | `activity` (u16, §5.6) |
+| 4 | 4 | `fix_time` (u32) |
+| 8 | 4 | `lat_e7` (i32) |
+| 12 | 4 | `lon_e7` (i32) |
+| 16 | 1 | `hacc_m`: horizontal accuracy in m, 255 = ≥255 / unknown |
+| 17 | 1 | `sats`: satellites used |
+| 18 | 1 | `ttff_s`: time to fix in this cycle, 255 = timeout |
 
 If `FIX_NEW` is not set, the GPS attempt failed this cycle and the fields carry
-the **last known fix**. `fix_time` then shows its age.
+the **last known fix**. `fix_time` then shows its age. If `HOME` is set, no
+GPS attempt was made and the server uses the configured home position.
 
 **`REST` (0x02)** — the cat is resting, no GPS attempt was made.
 
@@ -236,7 +249,8 @@ the **last known fix**. `fix_time` then shows its age.
 |---|---|---|
 | 0 | 1 | state |
 | 1 | 1 | batt |
-| 2 | 2 | `rest_min` (u16): minutes since the last motion, saturating |
+| 2 | 2 | `activity` (u16, §5.6) |
+| 4 | 2 | `rest_min` (u16): minutes since the last motion, saturating |
 
 **`HEARTBEAT` (0x03)** — sent while charging.
 
@@ -314,11 +328,12 @@ skipped using `len` and answered with result 1.
 
 | ID | Name | Value |
 |---|---|---|
-| `0x01` | `SEARCH_START` | `duration_s` u16 (default 1800), `interval_s` u8 (default 5) |
+| `0x01` | `SEARCH_START` | `duration_s` u16 (default 1800), `interval_s` u8 (default 5, minimum 3; the tracker raises it if its duty cycle needs that) |
 | `0x02` | `SEARCH_STOP` | — |
 | `0x03` | `SET_PARAM` | `param` u8, `value` u32 |
 | `0x04` | `GET_STATUS` | — (the tracker answers with `STATUS`) |
 | `0x05` | `REBOOT` | magic u16 = `0xB007` |
+| `0x06` | `LED` | `duration_s` u16, `pattern` u8: 0 off, 1 slow blink (1 Hz), 2 fast blink (4 Hz), 3 steady. Rejected with result 2 below `SEARCH_MIN_BATT_MV` unless `pattern` = 0 |
 
 **Parameters** (persisted in tracker flash):
 
@@ -333,6 +348,7 @@ skipped using `len` and answered with result 1.
 | `0x07` | `SEARCH_MIN_BATT_MV` | 3600 | mV (≈20 %); below it `SEARCH_START` is rejected |
 | `0x08` | `STATUS_INTERVAL_S` | 21600 | s |
 | `0x09` | `SEARCH_BLE` | 1 | 0/1: BLE advertising during search |
+| `0x0A` | `HOME_RSSI_DBM` | 0 | i32 as u32 (two's complement); 0 = home detection off (§7.4) |
 
 ## 7. Timing
 
@@ -387,6 +403,18 @@ skipped using `len` and answered with result 1.
    ping slots, up to 10 times, then reports the command as failed.
 4. A tracker that receives a frame with a `seq` equal to the last executed one
    re-sends `CMD_ACK` without executing again.
+
+### 7.4 Home detection (power saving at home)
+
+When `HOME_RSSI_DBM` ≠ 0, the tracker measures the RSSI of every `ACK` it
+receives. If the last `ACK` was received within the current cycle with
+RSSI ≥ `HOME_RSSI_DBM`, the tracker is "at home". In the next normal cycle it
+skips the GPS attempt and sends `POSITION` with `HOME` set and the last known
+fix. Home detection never applies in search mode. The server derives the
+threshold from the uplink RSSI that the receiver measures while the tracker
+sits in the dock: dock RSSI + (receiver TX power − tracker TX power) − 10 dB
+margin. The link is roughly symmetric. A web UI helper does this, and the
+result goes to the tracker with `SET_PARAM`.
 
 ## 8. Store-and-forward
 

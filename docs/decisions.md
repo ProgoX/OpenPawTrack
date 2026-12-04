@@ -30,6 +30,8 @@ that names the decision ID.
 | D-22 | Order | M0 → M6 (see roadmap). Crypto from M1 on. | A thin end-to-end slice first, so no unencrypted protocol variant ever exists. |
 | D-23 | Environment sensors | **Temperature yes** (nRF52840 internal sensor, in `HEARTBEAT`/`STATUS`). **No humidity sensor.** | Temperature is free and explains cold-weather battery drops and blocks charging below 0 °C. A humidity sensor needs an opening in the waterproof enclosure and would mostly measure the fur microclimate. |
 | D-24 | Own web UI | **Lean single-page UI** served by the core service (no build step, Leaflet + OpenStreetMap, mobile-first), also shown as an HA add-on panel (ingress). Can grow into a PWA later. | Low maintenance, easy for contributors. A PWA comes only when Web Bluetooth close-range search is needed. |
+| D-25 | Feature parity | Every Tractive feature that works locally is in scope: **heatmap, virtual fences (safe and no-go zones, optional auto-search), home power saving (ACK RSSI instead of Wi-Fi), activity and sleep tracking, anomaly hints, navigate to the cat, sharing (HA users, read-only links), GPX/GeoJSON/CSV export, search interval down to 3 s**. Out of scope: worldwide cellular range, heart and respiratory rate, a public leaderboard. | Matches the commercial benchmark without a cloud or subscription. |
+| D-26 | Light / sound | **LED only**, switched on by command (ping slot). Footprint for a buzzer on the V1 PCB, not populated. | Close range is covered by BLE. A sound could scare a frightened cat away. |
 
 Open, to be decided in M6: the GNSS module and battery for the custom PCB, the
 enclosure material and sealing, and the antenna design.

@@ -16,8 +16,9 @@ S = p.State
 
 def _sample_messages():
     return [
-        p.Position(S.ACK_REQ | S.FIX_NEW, 3970, p.Fix(1796380800, 481371540, 115754490, 6), 9, 4),
-        p.Rest(S.ACK_REQ, 3950, 37),
+        p.Position(S.ACK_REQ | S.FIX_NEW, 3970, p.Fix(1796380800, 481371540, 115754490, 6), 9, 4, 65535),
+        p.Position(S.HOME | S.TIME_VALID, 3970, p.Fix(1, 2, 3, 4), 0, 0, 7),
+        p.Rest(S.ACK_REQ, 3950, 37, 500),
         p.Heartbeat(S.CHARGING, 4150, p.ChargeState.FULL, 24.5, 1, 2),
         p.Heartbeat(S.CHARGING, 4150, p.ChargeState.FAULT, None, 1, 2),
         p.Backlog(S.BACKLOG_PENDING, 3900, [p.Fix(1, 2, 3, 4)] * 6),
@@ -25,6 +26,7 @@ def _sample_messages():
         p.CmdAck(S(0), 3870, 99, p.CmdResult.REJECTED_BATTERY),
         p.Ack(1, 2, 3, [p.Command.search_start(), p.Command.reboot()]),
         p.Cmd([p.Command.set_param(p.Param.TX_POWER_DBM, 14), p.Command.get_status()]),
+        p.Cmd([p.Command.led(30, p.LedPattern.STEADY), p.Command.set_param(p.Param.HOME_RSSI_DBM, (-55) & 0xFFFFFFFF)]),
     ]
 
 
@@ -120,9 +122,10 @@ def test_ping_slots():
 
 
 def test_search_mode_fits_duty_cycle():
-    # POSITION every 5 s must stay below the 9 % firmware limit
-    t = p.airtime_ms(31)
+    # POSITION every 5 s (default) and every 3 s (minimum) must stay below 9 %
+    t = p.airtime_ms(33)
     assert t / 5000 < 0.09
+    assert t / (p.SEARCH_MIN_INTERVAL_S * 1000) < 0.09
 
 
 def test_backlog_max_fits_frame():
@@ -135,3 +138,13 @@ def test_temp_encoding():
         assert p.decode_temp_c(p.encode_temp_c(t)) == t
     assert p.encode_temp_c(None) == p.TEMP_UNKNOWN and p.decode_temp_c(0xFF) is None
     assert p.encode_temp_c(-60) == 0 and p.encode_temp_c(200) == 254
+
+
+def test_activity_delta_wraps():
+    assert p.activity_delta_s(10, 22) == 60
+    assert p.activity_delta_s(65530, 4) == 50
+
+
+def test_search_interval_minimum():
+    with pytest.raises(ValueError):
+        p.Command.search_start(1800, 2)
