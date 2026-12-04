@@ -27,13 +27,18 @@ Notes:
 
 | Qty | Part | Purpose | approx. price |
 |---|---|---|---|
-| 1 | RAK3172 (already available) | LoRa receiver | – |
-| 1 | USB-UART adapter, 3.3 V logic (CP2102 / CH340) | connection to the HA host | ~5 € |
-| 1 | 868 MHz antenna (ground plane or collinear, placed as high as possible) | range | 10–30 € |
+| 1 | RAK3172 breakout board (already available) | LoRa receiver | – |
+| 1 | USB-UART adapter, **3.3 V logic** (CP2102 / CH340) | connection to the HA host | ~5 € |
+| 4 | Jumper wires, female–female (Dupont) | 3V3, GND, TX→RX, RX→TX (crossed) | ~2 € |
+| 1 | 868 MHz antenna (ground plane or collinear, placed as high as possible), plus a u.FL→SMA pigtail if needed | range | 10–30 € |
+
+Use the UART that the RUI3 AT interface listens on (see the breakout's pinout).
+Never feed 5 V to the 3V3 pin.
 
 The antenna and its height matter more for range than anything on the tracker.
 
 ## Tools
 
-- A soldering iron (only for the receiver wiring, if the RAK3172 is not on a breakout board)
+- A USB-C **data** cable (included with the RAK store kit)
+- A small Phillips screwdriver (PH0/PH00) for the WisBlock screws
 - Optional, later: Nordic Power Profiler Kit II (decision D-18)

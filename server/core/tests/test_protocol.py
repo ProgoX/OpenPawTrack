@@ -18,9 +18,10 @@ def _sample_messages():
     return [
         p.Position(S.ACK_REQ | S.FIX_NEW, 3970, p.Fix(1796380800, 481371540, 115754490, 6), 9, 4),
         p.Rest(S.ACK_REQ, 3950, 37),
-        p.Heartbeat(S.CHARGING, 4150, p.ChargeState.FULL, 1, 2),
+        p.Heartbeat(S.CHARGING, 4150, p.ChargeState.FULL, 24.5, 1, 2),
+        p.Heartbeat(S.CHARGING, 4150, p.ChargeState.FAULT, None, 1, 2),
         p.Backlog(S.BACKLOG_PENDING, 3900, [p.Fix(1, 2, 3, 4)] * 6),
-        p.Status(S(0), 3880, 1, 2, 3, 4, 5, 6, 7, 8),
+        p.Status(S(0), 3880, -12.5, 1, 2, 3, 4, 5, 6, 7, 8),
         p.CmdAck(S(0), 3870, 99, p.CmdResult.REJECTED_BATTERY),
         p.Ack(1, 2, 3, [p.Command.search_start(), p.Command.reboot()]),
         p.Cmd([p.Command.set_param(p.Param.TX_POWER_DBM, 14), p.Command.get_status()]),
@@ -127,3 +128,10 @@ def test_search_mode_fits_duty_cycle():
 def test_backlog_max_fits_frame():
     frame = p.encode(KEY, DEV, 1, p.Backlog(S(0), 3700, [p.Fix(1, 2, 3, 4)] * p.BACKLOG_MAX_ENTRIES))
     assert len(frame) <= p.MAX_FRAME_LEN
+
+
+def test_temp_encoding():
+    for t in (-40.0, -0.5, 0.0, 21.5, 85.0):
+        assert p.decode_temp_c(p.encode_temp_c(t)) == t
+    assert p.encode_temp_c(None) == p.TEMP_UNKNOWN and p.decode_temp_c(0xFF) is None
+    assert p.encode_temp_c(-60) == 0 and p.encode_temp_c(200) == 254

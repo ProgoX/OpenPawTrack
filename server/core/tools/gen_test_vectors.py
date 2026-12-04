@@ -25,11 +25,11 @@ CASES = [
         p.Fix(1796381405, 481372001, 115753002, 3), sats=11, ttff_s=1)),
     ("rest", 45, p.Rest(S.ACK_REQ | S.TIME_VALID, 3950, 37)),
     ("heartbeat_charging", 46, p.Heartbeat(S.ACK_REQ | S.CHARGING | S.TIME_VALID, 4150,
-        p.ChargeState.CHARGING, 0, 1)),
+        p.ChargeState.CHARGING, 21.5, 0, 1)),
     ("backlog_two", 47, p.Backlog(S.ACK_REQ | S.BACKLOG_PENDING | S.TIME_VALID, 3900, [
         p.Fix(1796377200, 481360000, 115740000, 8),
         p.Fix(1796377800, 481365000, 115745000, 12)])),
-    ("status", 48, p.Status(S.ACK_REQ | S.TIME_VALID, 3880, 812, 45, 12, 0, 35, 72, 410, 23)),
+    ("status", 48, p.Status(S.ACK_REQ | S.TIME_VALID, 3880, -3.0, 812, 45, 12, 0, 35, 72, 410, 23)),
     ("cmd_ack", 49, p.CmdAck(S.ACK_REQ | S.SEARCH | S.TIME_VALID, 3870, 7, p.CmdResult.OK)),
     ("ack_plain", 5, p.Ack(42, 1796380803, 250)),
     ("ack_with_search_start", 6, p.Ack(45, 1796381403, 120, [p.Command.search_start(1800, 5)])),

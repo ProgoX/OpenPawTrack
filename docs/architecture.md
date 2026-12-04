@@ -58,6 +58,11 @@ This document describes how the components behave. The radio format is in
 - **Waking from RESTING:** the motion interrupt starts a new cycle
   immediately. The cat left its sleeping place, and that is the interesting
   moment.
+- **Charging below 0 °C is blocked.** The firmware reads the nRF52840
+  temperature sensor while VBUS is present and disables the charger below
+  0 °C and above 45 °C (`charge` = fault). On the WisBlock prototype the
+  charger cannot be switched off from firmware, so there it only reports. The
+  V1 PCB gets a charger with an enable pin.
 - **Accelerometer:** LIS3DH on the RAK1904, in low-power mode at 10 Hz with a
   motion-threshold interrupt. Roughly 2–6 µA.
 
@@ -157,7 +162,7 @@ receiver, which is the default in the HA add-on.
 
 Home Assistant entities per animal: `device_tracker` (GPS with accuracy), a
 search-mode `switch`, and sensors for active tracker and last fix. Per device:
-battery, charging state, RSSI and link state.
+battery, charging state, temperature, RSSI and link state.
 
 ### 4.3 Data model (SQLite)
 

@@ -61,7 +61,7 @@ Notes:
 | Frame | Bytes | Airtime |
 |---|---|---|
 | `REST`, `HEARTBEAT`, `CMD_ACK` | 18–21 | 185 ms |
-| `POSITION`, `STATUS` | 31–32 | 247 ms |
+| `POSITION`, `STATUS` | 31–33 | 247 ms |
 | `BACKLOG` (6 entries) | 95 | 534 ms |
 | `ACK` (no commands) | 24 | 206 ms (239 ms with 16-symbol preamble) |
 
@@ -185,6 +185,13 @@ tells the server whether the tracker's clock can be trusted.
 2500–5050 mV. The server converts voltage to percent using a LiPo discharge
 curve.
 
+### 5.5 Temperature byte (`HEARTBEAT`, `STATUS`)
+
+`temp = round((°C + 40) × 2)`, clamped to 0..254, which covers −40 to +87 °C
+in 0.5 °C steps. `0xFF` = unknown. The source is the nRF52840's on-die
+temperature sensor. It reads the device temperature, which is a mix of fur
+microclimate and ambient air, not the cat's body temperature or the weather.
+
 ## 6. Messages
 
 The first plaintext byte is the type. Bodies have a fixed length unless stated
@@ -196,9 +203,9 @@ otherwise. Frames with a wrong body length MUST be dropped.
 |---|---|---|---|---|
 | `0x01` | ↑ | `POSITION` | 17 | 31 |
 | `0x02` | ↑ | `REST` | 4 | 18 |
-| `0x03` | ↑ | `HEARTBEAT` | 5 | 19 |
+| `0x03` | ↑ | `HEARTBEAT` | 6 | 20 |
 | `0x04` | ↑ | `BACKLOG` | 3 + 13·n (n = 1..6) | 30..95 |
-| `0x05` | ↑ | `STATUS` | 18 | 32 |
+| `0x05` | ↑ | `STATUS` | 19 | 33 |
 | `0x06` | ↑ | `CMD_ACK` | 7 | 21 |
 | `0x81` | ↓ | `ACK` | 10 + commands | 24+ |
 | `0x82` | ↓ | `CMD` | commands | 16+ |
@@ -237,9 +244,10 @@ the **last known fix**. `fix_time` then shows its age.
 |---|---|---|
 | 0 | 1 | state |
 | 1 | 1 | batt |
-| 2 | 1 | `charge`: 0 not charging, 1 charging, 2 full, 3 fault |
-| 3 | 1 | `fw_major` |
-| 4 | 1 | `fw_minor` |
+| 2 | 1 | `charge`: 0 not charging, 1 charging, 2 full, 3 fault (includes "inhibited: too cold") |
+| 3 | 1 | `temp` (§5.5) |
+| 4 | 1 | `fw_major` |
+| 5 | 1 | `fw_minor` |
 
 **`BACKLOG` (0x04)** — stored fixes sent later (store-and-forward, §8).
 
@@ -258,14 +266,15 @@ of **0.01 mAh**, all fields `u16`, saturating.
 |---|---|---|
 | 0 | 1 | state |
 | 1 | 1 | batt |
-| 2 | 2 | `e_gps` |
-| 4 | 2 | `e_tx` |
-| 6 | 2 | `e_rx` |
-| 8 | 2 | `e_ble` |
-| 10 | 2 | `e_base`: sleep plus MCU baseline |
-| 12 | 2 | `uptime_h` |
-| 14 | 2 | `fix_ok`: successful GPS attempts |
-| 16 | 2 | `fix_fail`: timed-out GPS attempts |
+| 2 | 1 | `temp` (§5.5) |
+| 3 | 2 | `e_gps` |
+| 5 | 2 | `e_tx` |
+| 7 | 2 | `e_rx` |
+| 9 | 2 | `e_ble` |
+| 11 | 2 | `e_base`: sleep plus MCU baseline |
+| 13 | 2 | `uptime_h` |
+| 15 | 2 | `fix_ok`: successful GPS attempts |
+| 17 | 2 | `fix_fail`: timed-out GPS attempts |
 
 **`CMD_ACK` (0x06)** — confirms a downlink `CMD`, or commands carried in an
 `ACK`.

@@ -28,6 +28,7 @@ that names the decision ID.
 | D-20 | Licensing | Firmware **Apache-2.0**, server **AGPL-3.0**, hardware **CERN-OHL-S-2.0**, docs **CC BY-SA 4.0** | Firmware stays compatible with Zephyr. Server and hardware stay open. |
 | D-21 | Scale | One household. **Unique 4-byte device ID** in every frame. | Neighbours running their own OpenPawTrack on the same channel do not interfere. |
 | D-22 | Order | M0 → M6 (see roadmap). Crypto from M1 on. | A thin end-to-end slice first, so no unencrypted protocol variant ever exists. |
+| D-23 | Environment sensors | **Temperature yes** (nRF52840 internal sensor, in `HEARTBEAT`/`STATUS`). **No humidity sensor.** | Temperature is free and explains cold-weather battery drops and blocks charging below 0 °C. A humidity sensor needs an opening in the waterproof enclosure and would mostly measure the fur microclimate. |
 
 Open, to be decided in M6: the GNSS module and battery for the custom PCB, the
 enclosure material and sealing, and the antenna design.

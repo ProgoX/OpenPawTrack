@@ -45,9 +45,9 @@
       "name": "heartbeat_charging",
       "type": "HEARTBEAT",
       "seq": 46,
-      "plaintext_hex": "0343a5010001",
-      "frame_hex": "204d3c2b1a2e000000bd27d893bdd1406532b6",
-      "frame_len": 19,
+      "plaintext_hex": "0343a5017b0001",
+      "frame_hex": "204d3c2b1a2e000000bd27d893c6d03a5d529908",
+      "frame_len": 20,
       "airtime_ms_sf9": 185.3
     },
     {
@@ -63,9 +63,9 @@
       "name": "status",
       "type": "STATUS",
       "seq": 48,
-      "plaintext_hex": "05418a2c032d000c000000230048009a011700",
-      "frame_hex": "204d3c2b1a30000000e5bbd38c5fc376234a8187d2a765fecd89985b4bf9b35e",
-      "frame_len": 32,
+      "plaintext_hex": "05418a4a2c032d000c000000230048009a011700",
+      "frame_hex": "204d3c2b1a30000000e5bbd3ea70ed5b2f468187f1842db657128e4c5be690bb69",
+      "frame_len": 33,
       "airtime_ms_sf9": 246.8
     },
     {

@@ -114,6 +114,26 @@ def decode_batt_mv(b: int) -> int:
 
 
 # --------------------------------------------------------------------------
+# temperature encoding
+# --------------------------------------------------------------------------
+
+TEMP_UNKNOWN = 0xFF
+
+
+def encode_temp_c(t: float | None) -> int:
+    """Encode a temperature in deg C into one byte: (t + 40) * 2, -40..+87 C, 0.5 C steps.
+
+    None encodes as 0xFF (unknown)."""
+    if t is None:
+        return TEMP_UNKNOWN
+    return max(0, min(254, round((t + 40) * 2)))
+
+
+def decode_temp_c(b: int) -> float | None:
+    return None if b == TEMP_UNKNOWN else b / 2 - 40
+
+
+# --------------------------------------------------------------------------
 # header and crypto
 # --------------------------------------------------------------------------
 
@@ -232,13 +252,14 @@ class Heartbeat:
     state: State
     batt_mv: int
     charge: ChargeState
+    temp_c: float | None
     fw_major: int
     fw_minor: int
     TYPE = MsgType.HEARTBEAT
 
     def pack_body(self) -> bytes:
-        return struct.pack("<BBBBB", int(self.state), encode_batt_mv(self.batt_mv),
-                           int(self.charge), self.fw_major, self.fw_minor)
+        return struct.pack("<BBBBBB", int(self.state), encode_batt_mv(self.batt_mv),
+                           int(self.charge), encode_temp_c(self.temp_c), self.fw_major, self.fw_minor)
 
 
 @dataclass
@@ -260,6 +281,7 @@ class Status:
     """Energy accounting since the last full charge, in units of 0.01 mAh."""
     state: State
     batt_mv: int
+    temp_c: float | None
     e_gps: int
     e_tx: int
     e_rx: int
@@ -273,8 +295,8 @@ class Status:
     def pack_body(self) -> bytes:
         vals = [self.e_gps, self.e_tx, self.e_rx, self.e_ble, self.e_base,
                 self.uptime_h, self.fix_ok, self.fix_fail]
-        return struct.pack("<BB8H", int(self.state), encode_batt_mv(self.batt_mv),
-                           *[min(v, 0xFFFF) for v in vals])
+        return struct.pack("<BBB8H", int(self.state), encode_batt_mv(self.batt_mv),
+                           encode_temp_c(self.temp_c), *[min(v, 0xFFFF) for v in vals])
 
 
 @dataclass
@@ -401,9 +423,9 @@ def decode(key: bytes, frame: bytes) -> tuple[Header, Message]:
         st, bt, rm = struct.unpack("<BBH", b)
         return header, Rest(State(st), decode_batt_mv(bt), rm)
     if mtype == MsgType.HEARTBEAT:
-        _need(b, 5, "HEARTBEAT")
-        st, bt, ch, ma, mi = struct.unpack("<BBBBB", b)
-        return header, Heartbeat(State(st), decode_batt_mv(bt), ChargeState(ch), ma, mi)
+        _need(b, 6, "HEARTBEAT")
+        st, bt, ch, tc, ma, mi = struct.unpack("<BBBBBB", b)
+        return header, Heartbeat(State(st), decode_batt_mv(bt), ChargeState(ch), decode_temp_c(tc), ma, mi)
     if mtype == MsgType.BACKLOG:
         if len(b) < 3:
             raise ProtocolError("BACKLOG too short")
@@ -414,9 +436,9 @@ def decode(key: bytes, frame: bytes) -> tuple[Header, Message]:
         fixes = [Fix.unpack_from(b, 3 + i * Fix.SIZE) for i in range(n)]
         return header, Backlog(State(b[0]), decode_batt_mv(b[1]), fixes)
     if mtype == MsgType.STATUS:
-        _need(b, 18, "STATUS")
-        st, bt, *vals = struct.unpack("<BB8H", b)
-        return header, Status(State(st), decode_batt_mv(bt), *vals)
+        _need(b, 19, "STATUS")
+        st, bt, tc, *vals = struct.unpack("<BBB8H", b)
+        return header, Status(State(st), decode_batt_mv(bt), decode_temp_c(tc), *vals)
     if mtype == MsgType.CMD_ACK:
         _need(b, 7, "CMD_ACK")
         st, bt, cs, res = struct.unpack("<BBIB", b)
