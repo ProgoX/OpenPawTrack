@@ -1,0 +1,29 @@
+name: firmware
+on:
+  push:
+    paths: ["firmware/**", "docs/test-vectors.json", ".github/workflows/firmware.yml"]
+  pull_request:
+    paths: ["firmware/**", "docs/test-vectors.json"]
+  workflow_dispatch:
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C firmware/tests/host
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: firmware/.zephyr-ws
+          key: zephyr-ws-v4.5.0-sdk1.0.1-${{ hashFiles('firmware/build.sh') }}
+      - run: firmware/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openpawtrack-tracker-rak4631
+          path: firmware/build/zephyr/zephyr.uf2

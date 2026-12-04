@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * RAK4631 on a RAK19007 base board:
+ *  - flash layout of the Adafruit nRF52 UF2 bootloader (app at 0x26000),
+ *    so the .uf2 file can be dropped onto the RAK4631 USB drive
+ *  - RAK12501 GNSS (Quectel L76K) in sensor slot A: UART1, 9600 baud,
+ *    powered through 3V3_S (WB_IO2)
+ *  - battery voltage on AIN3 (P0.05)
+ */
+&flash0 {
+	/delete-node/ partitions;
+};
+
+#include <nordic/nrf52840_partition_uf2_sdv6.dtsi>
+
+/ {
+	chosen {
+		zephyr,code-partition = &code_partition;
+	};
+
+	zephyr,user {
+		io-channels = <&adc 3>;
+		gnss-uart = <&uart1>;
+		gnss-power-gpios = <&gpio1 2 GPIO_ACTIVE_HIGH>;   /* WB_IO2 -> 3V3_S */
+		led-green-gpios = <&gpio1 3 GPIO_ACTIVE_HIGH>;    /* LED1 */
+		led-blue-gpios = <&gpio1 4 GPIO_ACTIVE_HIGH>;     /* LED2 */
+	};
+};
+
+&uart1 {
+	status = "okay";
+	current-speed = <9600>;
+};

@@ -1,0 +1,131 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* USB console commands: opt id | key | status | send | gps | interval | txpower | reboot */
+#include <stdlib.h>
+#include <string.h>
+#include <zephyr/shell/shell.h>
+#include <zephyr/sys/reboot.h>
+#include <zephyr/sys/util.h>
+#include "app.h"
+
+static int cmd_id(const struct shell *sh, size_t argc, char **argv)
+{
+	shell_print(sh, "%08x", store_device_id());
+	return 0;
+}
+
+static int cmd_key(const struct shell *sh, size_t argc, char **argv)
+{
+	uint8_t k[16];
+
+	if (strlen(argv[1]) != 32 || hex2bin(argv[1], 32, k, sizeof(k)) != sizeof(k)) {
+		shell_error(sh, "key must be 32 hex characters (from the OpenPawTrack web UI)");
+		return -EINVAL;
+	}
+	int err = store_set_key(k);
+
+	memset(k, 0, sizeof(k));
+	if (err) {
+		shell_error(sh, "saving failed: %d", err);
+		return err;
+	}
+	shell_print(sh, "key saved, frame counter reset. Sending a first position now.");
+	app_trigger_send();
+	return 0;
+}
+
+static int cmd_status(const struct shell *sh, size_t argc, char **argv)
+{
+	const struct app_status *st = app_status();
+	const struct opt_params *p = store_params();
+	const struct gnss_result *g = gnss_last();
+
+	shell_print(sh, "firmware   %d.%d", FW_MAJOR, FW_MINOR);
+	shell_print(sh, "device id  %08x", store_device_id());
+	shell_print(sh, "key        %s", store_has_key() ? "set" : "MISSING (opt key <hex>)");
+	shell_print(sh, "next seq   %u", store_peek_seq());
+	shell_print(sh, "battery    %d mV", battery_mv());
+	shell_print(sh, "interval   %u s, GPS timeout %u s, TX %d dBm", p->interval_s, p->gps_timeout_s,
+		    p->tx_power_dbm);
+	shell_print(sh, "uplinks    %u (last error %d), airtime last hour %u ms", st->uplinks, st->last_tx_err,
+		    radio_airtime_last_hour_ms());
+	shell_print(sh, "GPS        %u fixes, %u timeouts, last fix %s", st->fix_ok, st->fix_fail,
+		    g->valid ? "yes" : "none");
+	shell_print(sh, "UTC        %u", gnss_unix_time());
+	return 0;
+}
+
+static int cmd_gps(const struct shell *sh, size_t argc, char **argv)
+{
+	const struct gnss_result *g = gnss_last();
+
+	if (!g->valid) {
+		shell_print(sh, "no fix yet");
+		return 0;
+	}
+	shell_print(sh, "lat %d.%07d lon %d.%07d  ±%u m  sats %u  ttff %u s  time %u",
+		    g->fix.lat_e7 / 10000000, abs(g->fix.lat_e7 % 10000000), g->fix.lon_e7 / 10000000,
+		    abs(g->fix.lon_e7 % 10000000), g->fix.hacc_m, g->sats, g->ttff_s, g->fix.time);
+	return 0;
+}
+
+static int cmd_send(const struct shell *sh, size_t argc, char **argv)
+{
+	app_trigger_send();
+	shell_print(sh, "cycle started (GPS fix, then send)");
+	return 0;
+}
+
+static int set_u32(const struct shell *sh, const char *arg, uint32_t min, uint32_t max, uint32_t *out)
+{
+	char *end;
+	unsigned long v = strtoul(arg, &end, 10);
+
+	if (*end || v < min || v > max) {
+		shell_error(sh, "value must be %u..%u", min, max);
+		return -EINVAL;
+	}
+	*out = (uint32_t)v;
+	return store_save_params();
+}
+
+static int cmd_interval(const struct shell *sh, size_t argc, char **argv)
+{
+	return set_u32(sh, argv[1], 30, 86400, &store_params()->interval_s);
+}
+
+static int cmd_gpstimeout(const struct shell *sh, size_t argc, char **argv)
+{
+	return set_u32(sh, argv[1], 10, 300, &store_params()->gps_timeout_s);
+}
+
+static int cmd_txpower(const struct shell *sh, size_t argc, char **argv)
+{
+	uint32_t v;
+	int err = set_u32(sh, argv[1], 0, 22, &v);
+
+	if (!err) {
+		store_params()->tx_power_dbm = (int8_t)v;
+		err = store_save_params();
+	}
+	return err;
+}
+
+static int cmd_reboot(const struct shell *sh, size_t argc, char **argv)
+{
+	sys_reboot(SYS_REBOOT_COLD);
+	return 0;
+}
+
+SHELL_STATIC_SUBCMD_SET_CREATE(opt_cmds,
+	SHELL_CMD(id, NULL, "Show the device ID", cmd_id),
+	SHELL_CMD_ARG(key, NULL, "Set the 128-bit key: opt key <32 hex chars>", cmd_key, 2, 0),
+	SHELL_CMD(status, NULL, "Show status", cmd_status),
+	SHELL_CMD(gps, NULL, "Show the last GPS fix", cmd_gps),
+	SHELL_CMD(send, NULL, "Run a cycle now (GPS fix + send)", cmd_send),
+	SHELL_CMD_ARG(interval, NULL, "Report interval in s (30..86400)", cmd_interval, 2, 0),
+	SHELL_CMD_ARG(gpstimeout, NULL, "GPS timeout in s (10..300)", cmd_gpstimeout, 2, 0),
+	SHELL_CMD_ARG(txpower, NULL, "TX power in dBm (0..22)", cmd_txpower, 2, 0),
+	SHELL_CMD(reboot, NULL, "Reboot", cmd_reboot),
+	SHELL_SUBCMD_SET_END);
+
+SHELL_CMD_REGISTER(opt, &opt_cmds, "OpenPawTrack commands", NULL);

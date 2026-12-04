@@ -3,7 +3,7 @@
 | Milestone | Content | Done when |
 |---|---|---|
 | **M0 Foundation** | Repo layout, licences, protocol spec, reference codec, test vectors | ✅ spec reviewed; reference codec tests pass |
-| **M1 Thin slice** | Tracker (WisBlock): GPS fix every 10 min → encrypted `POSITION` → RAK3172 (stock AT firmware) → bridge → core → SQLite + MQTT → HA `device_tracker` | The cat appears on the HA map |
+| **M1 Thin slice** | Tracker (WisBlock): GPS fix every 10 min → encrypted `POSITION` → RAK3172 (stock AT firmware) → bridge → core → SQLite + MQTT → HA `device_tracker` | The cat appears on the HA map. Status: software complete and tested with the simulator; hardware test pending |
 | **M2 Battery** | Accelerometer, `REST`, activity counter, adaptive GPS timeout, home detection, `HEARTBEAT`, `STATUS` energy accounting and temperature, shell `energy` | **1-week field test passed** on one charge |
 | **M3 Downlink** | Custom receiver firmware (`TXAT`), `ACK` with time sync, ping slots, search mode (5 s / 30 min, min. 3 s), BLE advertising, LED command, battery guard, virtual fences, navigate-to-cat view | Search started from HA arrives within ≤ 60 s |
 | **M4 Robustness** | Store-and-forward, link state, `BACKLOG`, dedup | Walk out of range and back: no gaps in the track |

@@ -22,7 +22,7 @@ that names the decision ID.
 | D-14 | Close-range search | BLE advertising in search mode, located with **nRF Connect** (V1). An Android PWA with Web Bluetooth comes later. | No app-store costs, no app project for V1. |
 | D-15 | Charging | **Magnetic pogo pins + double dock** (V1). USB-C on the prototype. | Waterproof, light, makes swapping trackers quick. |
 | D-16 | Security | **AES-128-CCM**, one key per device, wired provisioning only | Prevents eavesdropping on positions and battery-draining fake commands. |
-| D-17 | Firmware | **Zephyr / nRF Connect SDK** | Power management, precise timers, BLE and crypto from one source. UF2 drag-and-drop flashing. |
+| D-17 | Firmware | **Zephyr** (upstream v4.5; amended in M1 from "nRF Connect SDK", which is lighter to set up for CI and contributors and can be adopted later) | Power management, precise timers, BLE and crypto from one source. UF2 drag-and-drop flashing. |
 | D-18 | Power measurement | Field test plus **energy accounting in the firmware**. A PPK2 only if needed. | No extra purchase up front. |
 | D-19 | Collar | **Quick-release holder on any breakaway safety collar** | The safety release comes from a proven commercial product. Swapping takes seconds. |
 | D-20 | Licensing | Firmware **Apache-2.0**, server **AGPL-3.0**, hardware **CERN-OHL-S-2.0**, docs **CC BY-SA 4.0** | Firmware stays compatible with Zephyr. Server and hardware stay open. |
