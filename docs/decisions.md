@@ -29,6 +29,7 @@ that names the decision ID.
 | D-21 | Scale | One household. **Unique 4-byte device ID** in every frame. | Neighbours running their own OpenPawTrack on the same channel do not interfere. |
 | D-22 | Order | M0 → M6 (see roadmap). Crypto from M1 on. | A thin end-to-end slice first, so no unencrypted protocol variant ever exists. |
 | D-23 | Environment sensors | **Temperature yes** (nRF52840 internal sensor, in `HEARTBEAT`/`STATUS`). **No humidity sensor.** | Temperature is free and explains cold-weather battery drops and blocks charging below 0 °C. A humidity sensor needs an opening in the waterproof enclosure and would mostly measure the fur microclimate. |
+| D-24 | Own web UI | **Lean single-page UI** served by the core service (no build step, Leaflet + OpenStreetMap, mobile-first), also shown as an HA add-on panel (ingress). Can grow into a PWA later. | Low maintenance, easy for contributors. A PWA comes only when Web Bluetooth close-range search is needed. |
 
 Open, to be decided in M6: the GNSS module and battery for the custom PCB, the
 enclosure material and sealing, and the antenna design.

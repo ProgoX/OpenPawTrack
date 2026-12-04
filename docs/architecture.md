@@ -205,6 +205,24 @@ map.
   the slot, send `CMD` at the slot's UTC time.
 - Track per-receiver duty cycle and refuse to go over 9 %.
 
+### 4.6 Web UI (decision D-24)
+
+A single page served by the core service: plain HTML/JS, Leaflet with
+OpenStreetMap tiles, no build step, mobile-first. It is reachable directly or
+through Home Assistant ingress (add-on panel in the sidebar).
+
+| Area | Content | Milestone |
+|---|---|---|
+| Map | latest position with accuracy circle | M1 |
+| Search | search button, live positions every 5 s, countdown to auto-stop | M3 |
+| Diagnostics | energy accounting, GPS success rate, raw frames, RSSI/SNR per receiver | M3 |
+| Devices | add tracker, generate key, assign to animal, parameters | M1 (minimal) → M3 |
+| Status | battery, temperature, charging, active tracker (hot-swap), last seen | M2 → M5 |
+| Track history | day/range view, points coloured by age | M5 |
+
+Home Assistant gets entities and notifications (MQTT discovery). The UI is the
+tool for everything about trackers and animals.
+
 ## 5. Security and privacy
 
 - Keys exist only in the tracker's flash and the core's SQLite database (file
