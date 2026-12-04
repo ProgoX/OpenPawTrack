@@ -12,11 +12,12 @@ mkdir -p "$WS" && cd "$WS"
 . .venv/bin/activate
 pip install -q west
 if [ ! -d zephyr ]; then
-  west init -m https://github.com/zephyrproject-rtos/zephyr --mr "$ZEPHYR_VERSION" .
-  west config manifest.project-filter -- '-.*,+cmsis.*,+hal_nordic,+segger,+picolibc'
-  west update --narrow -o=--depth=1
-  pip install -q -r zephyr/scripts/requirements-base.txt
+  west init --clone-opt=--depth=1 -m https://github.com/zephyrproject-rtos/zephyr --mr "$ZEPHYR_VERSION" .
 fi
+# only the modules the tracker needs (loramac-node provides the SX126x Kconfig)
+west config manifest.project-filter -- '-.*,+cmsis.*,+hal_nordic,+segger,+picolibc,+loramac-node'
+west update --narrow -o=--depth=1
+pip install -q -r zephyr/scripts/requirements-base.txt
 SDK="$WS/zephyr-sdk-$SDK_VERSION"
 if [ ! -d "$SDK/gnu/arm-zephyr-eabi" ]; then
   B=https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$SDK_VERSION
