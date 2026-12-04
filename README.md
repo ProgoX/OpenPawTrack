@@ -3,8 +3,10 @@
 **An open-source GPS tracker for cats that uses your own local LoRa network.
 No subscription, no cloud. You pay only for the hardware.**
 
-> Status: **M0, foundation.** Protocol spec and reference codec are done.
-> Hardware and firmware follow in M1. See the [roadmap](docs/roadmap.md).
+> Status: **M1, thin slice.** Tracker firmware, receiver bridge, core service,
+> web UI and Home Assistant add-on are written and tested in software; the
+> first hardware test is pending. Start here:
+> [getting started](docs/getting-started-m1.md). See also the [roadmap](docs/roadmap.md).
 
 ## Goals
 
