@@ -1,0 +1,21 @@
+name: server tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+      - name: test vectors are up to date
+        run: |
+          python tools/gen_test_vectors.py
+          git diff --exit-code ../../docs/test-vectors.json
