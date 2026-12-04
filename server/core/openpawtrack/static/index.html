@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenPawTrack</title>
+<link rel="stylesheet" href="static/leaflet/leaflet.css">
+<script src="static/leaflet/leaflet.js"></script>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1d2330; --muted:#6b7280; --accent:#2563eb; --warn:#b45309; --ok:#15803d; --line:#e5e7eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1218; --card:#181c24; --fg:#e7eaf0; --muted:#9aa3b2; --accent:#60a5fa; --warn:#f59e0b; --ok:#4ade80; --line:#2a303b; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; align-items:center; gap:.6rem; padding:.7rem 1rem; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { font-size:1.05rem; margin:0; font-weight:650; }
+  header .rx { margin-left:auto; font-size:.8rem; color:var(--muted); }
+  nav { display:flex; gap:.25rem; padding:.5rem 1rem 0; }
+  nav button { border:0; background:none; color:var(--muted); padding:.45rem .8rem; border-radius:.5rem .5rem 0 0; font:inherit; cursor:pointer; }
+  nav button.on { background:var(--card); color:var(--fg); font-weight:600; }
+  main { padding:0 1rem 1rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:.6rem; padding:1rem; margin-bottom:1rem; }
+  #map { height:60vh; min-height:320px; border-radius:.6rem; border:1px solid var(--line); }
+  .animals { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:.8rem; margin:.8rem 0; }
+  .animal h2 { font-size:1rem; margin:0 0 .3rem; }
+  .muted { color:var(--muted); font-size:.85rem; }
+  .pill { display:inline-block; padding:.05rem .45rem; border-radius:1rem; font-size:.75rem; border:1px solid var(--line); margin-right:.25rem; }
+  .pill.warn { color:var(--warn); border-color:var(--warn); }
+  .pill.ok { color:var(--ok); border-color:var(--ok); }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  th, td { text-align:left; padding:.45rem .4rem; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  form { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:.6rem; align-items:end; }
+  label { font-size:.8rem; color:var(--muted); display:block; }
+  input { width:100%; padding:.45rem .5rem; border:1px solid var(--line); border-radius:.4rem; background:var(--bg); color:var(--fg); font:inherit; }
+  button.primary { padding:.5rem .9rem; border:0; border-radius:.4rem; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button.link { border:0; background:none; color:var(--warn); cursor:pointer; font:inherit; }
+  code.key { display:block; word-break:break-all; padding:.6rem; background:var(--bg); border-radius:.4rem; margin:.4rem 0; font-size:.95rem; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <span style="font-size:1.4rem">🐾</span><h1>OpenPawTrack</h1>
+  <span class="rx" id="rx"></span>
+</header>
+<nav>
+  <button data-tab="map" class="on" data-i18n="tab_map">Map</button>
+  <button data-tab="devices" data-i18n="tab_devices">Trackers</button>
+</nav>
+<main>
+  <section id="tab-map">
+    <div class="animals" id="animals"></div>
+    <div id="map"></div>
+  </section>
+
+  <section id="tab-devices" class="hidden">
+    <div class="card">
+      <table>
+        <thead><tr>
+          <th>ID</th><th data-i18n="name">Name</th><th data-i18n="animal">Animal</th>
+          <th data-i18n="battery">Battery</th><th data-i18n="signal">Signal</th><th data-i18n="last_seen">Last seen</th><th></th>
+        </tr></thead>
+        <tbody id="devrows"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0" data-i18n="add_title">Add tracker</h3>
+      <p class="muted" data-i18n="add_help">Read the device ID from the tracker's USB console with the command <code>opt id</code>.</p>
+      <form id="addform">
+        <div><label data-i18n="device_id">Device ID (hex)</label><input name="device_id" required pattern="(0x)?[0-9a-fA-F]{1,8}" placeholder="1a2b3c4d"></div>
+        <div><label data-i18n="name">Name</label><input name="name" placeholder="Minka A"></div>
+        <div><label data-i18n="animal">Animal</label><input name="animal" placeholder="Minka"></div>
+        <div><button class="primary" type="submit" data-i18n="add_btn">Add and create key</button></div>
+      </form>
+      <div id="keybox" class="hidden">
+        <p data-i18n="key_help">Enter this command in the tracker's USB console. The key is shown only once.</p>
+        <code class="key" id="keycmd"></code>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+const T = {
+  en: { tab_map:"Map", tab_devices:"Trackers", name:"Name", animal:"Animal", battery:"Battery", signal:"Signal",
+        last_seen:"Last seen", add_title:"Add tracker", device_id:"Device ID (hex)", add_btn:"Add and create key",
+        add_help:"Read the device ID from the tracker's USB console with the command opt id.",
+        key_help:"Enter this command in the tracker's USB console. The key is shown only once.",
+        no_fix:"no position yet", active:"active tracker", none:"no active tracker", conflict:"two trackers active",
+        stale:"outdated", home:"at home", ago:"ago", remove:"remove", confirm_rm:"Remove tracker {id}?",
+        rx:"Receiver", charging:"charging", no_animals:"No animals yet. Add a tracker under Trackers." },
+  de: { tab_map:"Karte", tab_devices:"Tracker", name:"Name", animal:"Tier", battery:"Akku", signal:"Signal",
+        last_seen:"Zuletzt gesehen", add_title:"Tracker hinzufügen", device_id:"Geräte-ID (hex)", add_btn:"Hinzufügen und Schlüssel erzeugen",
+        add_help:"Die Geräte-ID zeigt der Tracker in der USB-Konsole mit dem Befehl opt id.",
+        key_help:"Diesen Befehl in die USB-Konsole des Trackers eingeben. Der Schlüssel wird nur einmal angezeigt.",
+        no_fix:"noch keine Position", active:"aktiver Tracker", none:"kein aktiver Tracker", conflict:"zwei Tracker aktiv",
+        stale:"veraltet", home:"zu Hause", ago:"her", remove:"entfernen", confirm_rm:"Tracker {id} entfernen?",
+        rx:"Empfänger", charging:"lädt", no_animals:"Noch keine Tiere. Füge unter „Tracker“ einen Tracker hinzu." },
+};
+const TR = (navigator.language || "en").startsWith("de") ? T.de : T.en;
+document.documentElement.lang = TR === T.de ? "de" : "en";
+document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = TR[el.dataset.i18n] ?? el.textContent; });
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+function ago(ts, now) {
+  if (!ts) return "–";
+  const s = Math.max(0, now - ts);
+  const v = s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s/60)} min` : s < 172800 ? `${Math.round(s/3600)} h` : `${Math.round(s/86400)} d`;
+  return TR === T.de ? `vor ${v}` : `${v} ${TR.ago}`;
+}
+
+// tabs
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + b.dataset.tab));
+  if (b.dataset.tab === "map") setTimeout(() => map.invalidateSize(), 50);
+});
+
+// map
+const map = L_init();
+function L_init() {
+  const m = window.L.map("map").setView([51.16, 10.45], 6);
+  window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(m);
+  return m;
+}
+const layers = {};
+let fitted = false;
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+async function refresh() {
+  let st;
+  try { st = await api("api/state"); } catch (e) { document.getElementById("rx").textContent = "⚠ " + e.message; return; }
+  document.getElementById("rx").textContent = `${TR.rx}: ${st.receiver}`;
+  const box = document.getElementById("animals");
+  box.innerHTML = st.animals.length ? "" : `<div class="card muted">${esc(TR.no_animals)}</div>`;
+  const bounds = [];
+  for (const a of st.animals) {
+    const pills = [];
+    if (a.conflict) pills.push(`<span class="pill warn">${TR.conflict}</span>`);
+    if (a.stale) pills.push(`<span class="pill warn">${TR.stale}</span>`);
+    if (a.home) pills.push(`<span class="pill ok">${TR.home}</span>`);
+    box.insertAdjacentHTML("beforeend", `<div class="card animal"><h2>🐈 ${esc(a.name)}</h2>
+      <div class="muted">${a.fix_time ? ago(a.fix_time, st.now) + (a.hacc_m ? ` · ±${a.hacc_m} m` : "") : TR.no_fix}</div>
+      <div class="muted">${a.active_device ? TR.active + ": " + esc(a.active_device) : TR.none}</div>
+      <div style="margin-top:.35rem">${pills.join("")}</div></div>`);
+    if (a.lat == null) continue;
+    const ll = [a.lat, a.lon];
+    bounds.push(ll);
+    if (!layers[a.animal_id]) {
+      layers[a.animal_id] = {
+        marker: window.L.marker(ll).addTo(map),
+        circle: window.L.circle(ll, { radius: a.hacc_m || 10, weight: 1, fillOpacity: .12 }).addTo(map),
+        track: window.L.polyline([], { weight: 3, opacity: .55 }).addTo(map),
+      };
+    }
+    const ly = layers[a.animal_id];
+    ly.marker.setLatLng(ll).bindTooltip(`${esc(a.name)} · ${ago(a.fix_time, st.now)}`);
+    ly.circle.setLatLng(ll).setRadius(a.hacc_m || 10);
+    api(`api/track?animal_id=${a.animal_id}&hours=24`).then(pts => ly.track.setLatLngs(pts.map(p => [p.lat, p.lon]))).catch(() => {});
+  }
+  if (!fitted && bounds.length) { map.fitBounds(bounds, { maxZoom: 17, padding: [40, 40] }); fitted = true; }
+
+  document.getElementById("devrows").innerHTML = st.devices.map(d => `<tr>
+    <td><code>${esc(d.device_id)}</code></td><td>${esc(d.name)}</td><td>${esc(d.animal || "–")}</td>
+    <td>${d.batt_pct != null ? d.batt_pct + " %" : "–"}${d.charging ? ` <span class="pill ok">${TR.charging}</span>` : ""}</td>
+    <td>${d.rssi != null ? d.rssi + " dBm" : "–"}</td><td>${ago(d.last_seen_at, st.now)}</td>
+    <td><button class="link" data-rm="${esc(d.device_id)}">${TR.remove}</button></td></tr>`).join("");
+  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
+    if (!confirm(TR.confirm_rm.replace("{id}", b.dataset.rm))) return;
+    await api("api/devices/" + b.dataset.rm, { method: "DELETE" });
+    refresh();
+  });
+}
+
+document.getElementById("addform").onsubmit = async ev => {
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  try {
+    const r = await api("api/devices", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(f)) });
+    document.getElementById("keycmd").textContent = r.shell_command;
+    document.getElementById("keybox").classList.remove("hidden");
+    ev.target.reset();
+    refresh();
+  } catch (e) { alert(e.message); }
+};
+
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>

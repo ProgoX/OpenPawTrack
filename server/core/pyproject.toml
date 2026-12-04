@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openpawtrack"
+version = "0.1.0"
+description = "OpenPawTrack core service: LoRa cat tracker server with MQTT and Home Assistant integration"
+license = "AGPL-3.0-only"
+requires-python = ">=3.11"
+dependencies = [
+  "cryptography>=42",
+  "pyserial>=3.5",
+  "paho-mqtt>=2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+openpawtrack = "openpawtrack.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["openpawtrack*"]
+
+[tool.setuptools.package-data]
+openpawtrack = ["static/*", "static/leaflet/*", "static/leaflet/images/*"]

@@ -11,3 +11,4 @@ firmware/build*/
 *-backups/
 *.kicad_prl
 fp-info-cache
+*.egg-info/

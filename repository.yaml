@@ -1,0 +1,5 @@
+# Home Assistant add-on repository. Add https://github.com/ProgoX/OpenPawTrack
+# under Settings -> Add-ons -> Add-on Store -> ⋮ -> Repositories.
+name: OpenPawTrack
+url: https://github.com/ProgoX/OpenPawTrack
+maintainer: OpenPawTrack contributors

@@ -1,0 +1,12 @@
+configuration:
+  serial_port:
+    name: Serieller Port des Empfängers
+    description: USB-UART-Adapter des RAK3172-Empfängers (z. B. /dev/ttyUSB0).
+  simulate:
+    name: Simulator
+    description: Seriellen Port ignorieren und eine simulierte Katze anzeigen (Test ohne Hardware).
+  log_level:
+    name: Log-Level
+  rui3_init:
+    name: RUI3-Startbefehle (fortgeschritten)
+    description: Ersetzt die eingebaute Liste der AT-Befehle für den RAK3172. Leer lassen für die Standardwerte.
