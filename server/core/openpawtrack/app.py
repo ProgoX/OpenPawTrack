@@ -12,6 +12,7 @@ from . import __version__
 from .config import Config
 from .core import Core, RawFrame
 from .db import Database
+from .downlink import Downlink
 from .mqtt import Publisher
 from .receiver import Rui3Receiver, SimReceiver
 from .web import WebServer
@@ -33,6 +34,8 @@ class App:
         else:
             self.receiver = Rui3Receiver(cfg.serial_port, cfg.serial_baud, cfg.rui3_init,
                                          cfg.receiver_id, self.frames.put, self.pub.publish_receiver)
+        self.core.downlink = Downlink(self.db, self.receiver.send, self.republish_all)
+        self.pub.on_search = self.core.set_search
         self.web = WebServer(cfg.web_host, cfg.web_port, self.core, self.republish_all,
                              lambda: getattr(self.receiver, "status", "?"), cfg.web_allowed_ips)
 
@@ -43,13 +46,18 @@ class App:
         for a in animals:
             self.pub.publish_animal(a)
 
-    def process_one(self, timeout: float = 1.0) -> None:
+    def process_one(self, timeout: float = 0.5) -> None:
+        self.core.downlink.tick()
         try:
             raw = self.frames.get(timeout=timeout)
         except queue.Empty:
             return
         res = self.core.handle(raw)
         if res.ok:
+            if res.device:
+                self.core.downlink.on_uplink(res.device.device_id, res.message)
+                if res.animal:  # the command may just have been answered
+                    res.animal = self.core.animal_state(res.animal.animal_id)
             if res.device:
                 self.pub.publish_device(res.device)
             if res.animal:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+- **Search mode** (needs tracker firmware 0.7): a switch per animal in Home
+  Assistant and a button in the web UI. The tracker then sends its position
+  every 5 seconds for 30 minutes. Starting takes up to a minute.
+
 ## 0.3.0
 - The add-on asks the receiver every 5 minutes whether it still answers. New
   sensor "Receiver ... Problem"; the receiver is set up again when it is back.

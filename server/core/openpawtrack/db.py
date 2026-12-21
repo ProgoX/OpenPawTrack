@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS activity (
 
 # Columns added after the first release; Database adds them to existing files.
 STATUS_COLUMNS = {
-    "mode": "TEXT",              # active | resting | charging
+    "mode": "TEXT",              # active | resting | charging | searching
     "still_since": "INTEGER",    # last motion, as exactly as the frames tell
     "sats": "INTEGER",           # of the last GPS fix
     "ttff_s": "INTEGER",
@@ -178,6 +178,9 @@ class Database:
                FROM device d LEFT JOIN animal a ON a.id = d.animal_id
                LEFT JOIN device_status s ON s.device_id = d.device_id
                ORDER BY d.name""")
+
+    def set_dl_seq(self, device_id: int, seq: int) -> None:
+        self.execute("UPDATE device SET dl_seq = ? WHERE device_id = ?", (seq, device_id))
 
     def set_ul_seq(self, device_id: int, seq: int) -> None:
         self.execute("UPDATE device SET ul_seq = ? WHERE device_id = ?", (seq, device_id))

@@ -38,6 +38,7 @@ class AnimalState:
     mode: str | None = None           # active | resting | charging
     still_since: int | None = None    # last motion
     active_today_s: int = 0
+    search: str = "idle"              # idle | starting | active | stopping | failed | rejected
 
 
 @dataclass
@@ -107,6 +108,7 @@ class Core:
         self.db = db
         self.stale_after_s = stale_after_s
         self._unknown_logged: set[int] = set()
+        self.downlink = None              # set by the app; without it there is no search mode
 
     # ------------------------------------------------------------------
     def handle(self, raw: RawFrame) -> Result:
@@ -169,7 +171,7 @@ class Core:
         if was_charging and not charging:
             sets.append("last_unplugged_at = ?")
             args.append(now)
-        mode = ("charging" if charging else "resting" if isinstance(msg, p.Rest)
+        mode = ("searching" if state & p.State.SEARCH else "charging" if charging else "resting" if isinstance(msg, p.Rest)
                 else "active" if isinstance(msg, p.Position) else None)
         if mode:  # the other messages do not say what the cat is doing
             sets.append("mode = ?")
@@ -262,6 +264,19 @@ class Core:
                            None if r["e_gps"] is None else round(r["e_gps"] + r["e_tx"] + r["e_base"], 2),
                            r["battery_h"], r["fix_ok"], r["fix_fail"])
 
+    def tracker_of(self, animal_id: int) -> int | None:
+        """The tracker to send commands to: the active one, else the one heard last."""
+        sel = select_active(self._views(animal_id), int(time.time()), self.stale_after_s)
+        if sel.active is not None:
+            return sel.active
+        rows = self.db.query("SELECT d.device_id FROM device d JOIN device_status s ON s.device_id = d.device_id"
+                             " WHERE d.animal_id = ? ORDER BY s.last_seen_at DESC LIMIT 1", (animal_id,))
+        return rows[0]["device_id"] if rows else None
+
+    def set_search(self, animal_id: int, on: bool) -> bool:
+        device_id = self.tracker_of(animal_id)
+        return bool(self.downlink and device_id is not None and self.downlink.search(device_id, on))
+
     def active_today_s(self, animal_id: int, now: int) -> int:
         start, total = midnight(now), 0
         for d in self.db.query("SELECT device_id FROM device WHERE animal_id = ?", (animal_id,)):
@@ -287,11 +302,13 @@ class Core:
             home = bool(st and st[0]["home"])
         # what it is doing: from the active tracker, else from the one heard last
         dev = self.db.query(
-            "SELECT s.mode, s.still_since FROM device d JOIN device_status s ON s.device_id = d.device_id"
+            "SELECT d.device_id, s.search, s.mode, s.still_since FROM device d JOIN device_status s ON s.device_id = d.device_id"
             " WHERE d.animal_id = ? ORDER BY d.device_id = ? DESC, s.last_seen_at DESC LIMIT 1",
             (animal_id, sel.active if sel.active is not None else -1))
         doing = (dev[0]["mode"] if dev else None, dev[0]["still_since"] if dev else None,
-                 self.active_today_s(animal_id, now))
+                 self.active_today_s(animal_id, now),
+                 self.downlink.status(dev[0]["device_id"], bool(dev[0]["search"]))
+                 if self.downlink and dev else "idle")
         if fix:
             f = fix[0]
             return AnimalState(animal_id, a["name"], sel.active, sel.conflict, f["lat_e7"] / 1e7,

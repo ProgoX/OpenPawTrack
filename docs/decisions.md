@@ -11,7 +11,7 @@ that names the decision ID.
 | D-03 | Weight | Prototype from dev boards (weight not important). **V1 ≈ 25 g** | Comparable in weight to commercial cat trackers. |
 | D-04 | Hot-swap | Two trackers per animal. Active = **not charging AND motion within the last 10 min**. Ties go to the most recently moved, then the most recently unplugged. | A tracker left lying on a table must not "become" the cat. |
 | D-05 | Accelerometer | Yes (LIS3DH) | Skips GPS while the cat rests and drives the hot-swap decision. |
-| D-06 | Command latency | **Ping slots every 60 s**, timed by GPS/ACK | At most ~1 min until a command arrives, for ~0.06 mAh/day. |
+| D-06 | Command latency | **Channel sampling every 9 s** plus a 10 s preamble (amended in M3 from "ping slots every 60 s") | A command arrives within ~10 s, for ~0.9 mAh/day. No common clock and no custom receiver firmware needed. |
 | D-07 | Search mode | **Position every 5 s, auto-stop after 30 min**, rejected below ~20 % battery | ~10 mAh per search. Keeps the tracker findable. |
 | D-08 | Out of range | **Store-and-forward** with acknowledgements; architecture open to several receivers | No gaps when the cat roams beyond range. |
 | D-09 | Tracker platform | **nRF52840 + SX1262**. Prototype: WisBlock Starter Kit (RAK19007 + RAK4631 868 MHz) + **RAK12501 GNSS (Quectel L76K)** + RAK1904 | Bluetooth LE for close-range search, mature low-power ecosystem. The L76K costs half as much as the u-blox RAK12500 and draws a little less power. Missing Galileo matters little in Europe. |

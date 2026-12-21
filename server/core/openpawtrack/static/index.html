@@ -91,7 +91,10 @@ const T = {
         key_help:"Enter this command in the tracker's USB console. The key is shown only once.",
         no_fix:"no position yet", active:"active tracker", none:"no active tracker", conflict:"two trackers active",
         stale:"outdated", home:"at home", ago:"ago", remove:"remove", confirm_rm:"Remove tracker {id}?",
-        rx:"Receiver", charging:"charging", mode_active:"Active", mode_resting:"Resting", mode_charging:"Charging",
+        rx:"Receiver", charging:"charging", mode_active:"Active", mode_resting:"Resting", mode_charging:"Charging", mode_searching:"Search mode",
+        search_start:"Search", search_stop:"Stop search", search_starting:"starting, takes up to a minute",
+        search_active:"a position every 5 s, for 30 min", search_stopping:"stopping", search_failed:"no answer from the tracker",
+        search_rejected:"refused, battery too low",
         still:"last motion", today:"Active today", no_animals:"No animals yet. Add a tracker under Trackers." },
   de: { tab_map:"Karte", tab_devices:"Tracker", name:"Name", animal:"Tier", battery:"Akku", signal:"Signal",
         last_seen:"Zuletzt gesehen", add_title:"Tracker hinzufügen", device_id:"Geräte-ID (hex)", add_btn:"Hinzufügen und Schlüssel erzeugen",
@@ -99,7 +102,10 @@ const T = {
         key_help:"Diesen Befehl in die USB-Konsole des Trackers eingeben. Der Schlüssel wird nur einmal angezeigt.",
         no_fix:"noch keine Position", active:"aktiver Tracker", none:"kein aktiver Tracker", conflict:"zwei Tracker aktiv",
         stale:"veraltet", home:"zu Hause", ago:"her", remove:"entfernen", confirm_rm:"Tracker {id} entfernen?",
-        rx:"Empfänger", charging:"lädt", mode_active:"Aktiv", mode_resting:"Ruht", mode_charging:"Lädt",
+        rx:"Empfänger", charging:"lädt", mode_active:"Aktiv", mode_resting:"Ruht", mode_charging:"Lädt", mode_searching:"Suchmodus",
+        search_start:"Suchen", search_stop:"Suche beenden", search_starting:"startet, dauert bis zu einer Minute",
+        search_active:"alle 5 s eine Position, 30 min lang", search_stopping:"wird beendet", search_failed:"keine Antwort vom Tracker",
+        search_rejected:"abgelehnt, Akku zu schwach",
         still:"letzte Bewegung", today:"Heute aktiv", no_animals:"Noch keine Tiere. Füge unter „Tracker“ einen Tracker hinzu." },
 };
 const TR = (navigator.language || "en").startsWith("de") ? T.de : T.en;
@@ -159,7 +165,9 @@ async function refresh() {
       <div>${a.mode ? esc(TR["mode_" + a.mode] || a.mode) : ""}${a.still_since ? ` · ${TR.still}: ${ago(a.still_since, st.now)}` : ""}</div>
       <div class="muted">${TR.today}: ${Math.round((a.active_today_s || 0) / 60)} min</div>
       <div class="muted">${a.active_device ? TR.active + ": " + esc(a.active_device) : TR.none}</div>
-      <div style="margin-top:.35rem">${pills.join("")}</div></div>`);
+      <div style="margin-top:.35rem">${pills.join("")}</div>
+      <div style="margin-top:.35rem"><button class="primary" data-search="${a.animal_id}" data-on="${a.search === "starting" || a.search === "active" ? 0 : 1}">${a.search === "starting" || a.search === "active" ? TR.search_stop : TR.search_start}</button>
+      <span class="muted">${esc(TR["search_" + a.search] || "")}</span></div></div>`);
     if (a.lat == null) continue;
     const ll = [a.lat, a.lon];
     bounds.push(ll);
@@ -175,6 +183,14 @@ async function refresh() {
     ly.circle.setLatLng(ll).setRadius(a.hacc_m || 10);
     api(`api/track?animal_id=${a.animal_id}&hours=24`).then(pts => ly.track.setLatLngs(pts.map(p => [p.lat, p.lon]))).catch(() => {});
   }
+  document.querySelectorAll("[data-search]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await api("api/search", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ animal_id: +b.dataset.search, on: b.dataset.on === "1" }) });
+    } catch (e) { alert(e.message); }
+    refresh();
+  });
   if (!fitted && bounds.length) { map.fitBounds(bounds, { maxZoom: 17, padding: [40, 40] }); fitted = true; }
 
   document.getElementById("devrows").innerHTML = st.devices.map(d => `<tr>
@@ -203,7 +219,7 @@ document.getElementById("addform").onsubmit = async ev => {
 };
 
 refresh();
-setInterval(refresh, 10000);
+setInterval(refresh, 5000);
 </script>
 </body>
 </html>

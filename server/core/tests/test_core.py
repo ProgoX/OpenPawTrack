@@ -189,6 +189,6 @@ def test_mqtt_payloads():
     state = sent["openpawtrack/animal/minka/state"]
     assert state["mode"] == "resting" and state["active_today_min"] == 0
     assert state["last_motion"] == "2026-12-04T10:28:00+00:00"
-    assert sent["homeassistant/sensor/openpawtrack_minka_mode/config"]["options"] == ["active", "resting", "charging"]
+    assert sent["homeassistant/sensor/openpawtrack_minka_mode/config"]["options"][:3] == ["active", "resting", "charging"]
     assert "device_class" not in sent["homeassistant/sensor/openpawtrack_000000a1_sats/config"]
     assert sent["openpawtrack/device/000000a1/state"]["e_total"] is None

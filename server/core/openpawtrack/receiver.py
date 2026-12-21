@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+import queue
 import random
 import re
 import threading
@@ -23,6 +24,7 @@ log = logging.getLogger(__name__)
 _RX_ONE_LINE = re.compile(r"^\+EVT:RXP2P:(-?\d+):(-?\d+(?:\.\d+)?):([0-9A-Fa-f]+)\s*$")
 # older RUI3: "+EVT:RXP2P, RSSI -60, SNR 11" followed by "+EVT:AABBCC"
 _RX_LEGACY_HDR = re.compile(r"^\+EVT:RXP2P,\s*RSSI\s*(-?\d+),\s*SNR\s*(-?\d+)")
+_TX_DONE = re.compile(r"^\+EVT:TXP2P")
 _RX_LEGACY_DATA = re.compile(r"^\+EVT:([0-9A-Fa-f]+)\s*$")
 
 
@@ -63,6 +65,12 @@ class Rui3Receiver(threading.Thread):
         self.stop_event = threading.Event()
         self.status = "starting"
         self._pending: dict = {}
+        self._tx: queue.Queue[tuple[bytes, int]] = queue.Queue()
+        self._tx_done = False
+
+    def send(self, data: bytes, preamble: int) -> None:
+        """Transmit a downlink frame as soon as possible. Reception pauses meanwhile."""
+        self._tx.put((data, preamble))
 
     def _set_status(self, status: str) -> None:
         if status == self.status:
@@ -73,6 +81,9 @@ class Rui3Receiver(threading.Thread):
 
     def _line(self, line: str) -> bool:
         """Handle a line the module sends on its own. False if it is something else."""
+        if _TX_DONE.match(line):
+            self._tx_done = True
+            return True
         res = parse_rui3_line(line, self._pending)
         if res:
             data, rssi, snr = res
@@ -105,6 +116,23 @@ class Rui3Receiver(threading.Thread):
                 time.sleep(2)  # module may reboot when switching work mode
         return answered
 
+    def _transmit(self, ser, data: bytes, preamble: int) -> None:
+        """Send with the downlink settings (inverted IQ), then go back to receiving."""
+        self._tx_done = False
+        for cmd in ("AT+PRECV=0", f"AT+PPL={preamble}", "AT+IQINVER=1"):
+            self._cmd(ser, cmd)
+        reply = self._cmd(ser, f"AT+PSEND={data.hex().upper()}")
+        deadline = time.time() + p.airtime_ms(len(data), preamble=preamble) / 1000 + 3
+        ok = bool(reply) and "ERROR" not in reply
+        while ok and not self._tx_done and time.time() < deadline:
+            line = ser.readline().decode(errors="replace").strip()
+            if line:
+                self._line(line)
+        for cmd in ("AT+PRECV=0", "AT+IQINVER=0", "AT+PPL=8", "AT+PRECV=65534"):
+            self._cmd(ser, cmd)
+        if not ok or not self._tx_done:
+            log.warning("receiver %s: sending failed (%s)", self.receiver_id, reply or "no reply")
+
     def _check(self, ser) -> None:
         """Does the module still answer? One missed answer is repeated before it counts."""
         if self._cmd(ser, "AT") is not None or self._cmd(ser, "AT") is not None:
@@ -123,7 +151,7 @@ class Rui3Receiver(threading.Thread):
         backoff = 2
         while not self.stop_event.is_set():
             try:
-                with serial.Serial(self.port, self.baud, timeout=1) as ser:
+                with serial.Serial(self.port, self.baud, timeout=0.2) as ser:
                     ser.reset_input_buffer()
                     self._pending.clear()
                     self._set_status("receiving" if self._init_module(ser) else NOT_RESPONDING)
@@ -133,6 +161,10 @@ class Rui3Receiver(threading.Thread):
                         line = ser.readline().decode(errors="replace").strip()
                         if line and not self._line(line) and "ERROR" in line:
                             log.debug("receiver %s: %s", self.receiver_id, line)
+                        try:
+                            self._transmit(ser, *self._tx.get_nowait())
+                        except queue.Empty:
+                            pass
                         wait = RETRY_INTERVAL_S if self.status == NOT_RESPONDING else CHECK_INTERVAL_S
                         if time.monotonic() - checked >= wait:
                             self._check(ser)
@@ -161,6 +193,22 @@ class SimReceiver(threading.Thread):
         self.receiver_id, self.on_frame = receiver_id, on_frame
         self.stop_event = threading.Event()
         self.status = "simulating"
+        self._commands: queue.Queue[bytes] = queue.Queue()
+        self._search_until = 0.0
+
+    def send(self, data: bytes, preamble: int) -> None:
+        self._commands.put(data)
+
+    def _answer(self, key: bytes, data: bytes, batt: int) -> p.CmdAck:
+        """Do what the tracker firmware does with a command."""
+        hdr, msg = p.decode(key, data)
+        for c in msg.commands:
+            if c.cmd == p.CmdId.SEARCH_START:
+                self._search_until = time.time() + int.from_bytes(c.value[:2], "little")
+            elif c.cmd == p.CmdId.SEARCH_STOP:
+                self._search_until = 0.0
+        search = p.State.SEARCH if self._search_until else p.State(0)
+        return p.CmdAck(search | p.State.MOVING, batt, hdr.seq, p.CmdResult.OK)
 
     def run(self) -> None:
         dev = self.db.device(self.SIM_DEVICE_ID)
@@ -177,10 +225,19 @@ class SimReceiver(threading.Thread):
             activity = (activity + rnd.randint(0, 40)) & 0xFFFF
             batt = max(3500, batt - rnd.randint(0, 2))
             st = p.State.MOVING | p.State.FIX_NEW | p.State.TIME_VALID
+            searching = time.time() < self._search_until
+            if searching:
+                st |= p.State.SEARCH
             msg = p.Position(st, batt, p.Fix(int(time.time()), round(lat * 1e7), round(lon * 1e7),
                                             rnd.randint(3, 12)), sats=rnd.randint(6, 12),
                              ttff_s=rnd.randint(1, 8), activity=activity)
             frame = p.encode(dev.key, dev.device_id, seq, msg)
             seq += 1
             self.on_frame(RawFrame(frame, rnd.randint(-110, -70), rnd.uniform(-5, 9), self.receiver_id))
-            self.stop_event.wait(self.interval_s)
+            try:
+                data = self._commands.get(timeout=5 if searching else self.interval_s)
+                frame = p.encode(dev.key, dev.device_id, seq, self._answer(dev.key, data, batt))
+                seq += 1
+                self.on_frame(RawFrame(frame, -80, 5.0, self.receiver_id))
+            except queue.Empty:
+                pass

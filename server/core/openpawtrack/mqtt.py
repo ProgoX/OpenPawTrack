@@ -31,6 +31,8 @@ class Publisher:
         self.base = cfg.base_topic.rstrip("/")
         self.receiver_id = "home"
         self.receiver_status = "starting"
+        self.on_search = None          # called with (animal_id, on)
+        self._animal_ids: dict[str, int] = {}
 
     # ------------------------------------------------------------------
     def start(self, core) -> None:
@@ -53,8 +55,14 @@ class Publisher:
             for a in animals:
                 self.publish_animal(a)
             self.publish_receiver(self.receiver_status)
+            client.subscribe(f"{self.base}/animal/+/search/set")
+
+        def on_message(client, userdata, msg):
+            if not msg.retain:  # an old command must not start a search
+                self.handle_search(msg.topic, msg.payload.decode(errors="replace"))
 
         c.on_connect = on_connect
+        c.on_message = on_message
         c.reconnect_delay_set(2, 60)
         c.connect_async(self.cfg.host, self.cfg.port, keepalive=60)
         c.loop_start()
@@ -65,6 +73,11 @@ class Publisher:
             self.client.publish(f"{self.base}/status", "offline", retain=True)
             self.client.loop_stop()
             self.client.disconnect()
+
+    def handle_search(self, topic: str, payload: str) -> None:
+        animal_id = self._animal_ids.get(topic.split("/")[-3])
+        if animal_id is not None and self.on_search and payload in ("ON", "OFF"):
+            self.on_search(animal_id, payload == "ON")
 
     def _pub(self, topic: str, payload, retain: bool = True) -> None:
         if self.client is None:
@@ -97,6 +110,7 @@ class Publisher:
                             "problem": status not in ("starting", "receiving", "simulating")})
 
     def _announce_animal(self, a: AnimalState) -> None:
+        self._animal_ids[slug(a.name)] = a.animal_id
         key = f"animal:{a.animal_id}"
         if key in self._announced:
             return
@@ -122,12 +136,21 @@ class Publisher:
             "icon": "mdi:motion-sensor", "device": dev, **avail})
         self._pub(f"{dp}/sensor/openpawtrack_{s}_mode/config", {
             "name": "Mode", "unique_id": f"openpawtrack_{s}_mode", "device_class": "enum",
-            "options": ["active", "resting", "charging"], "state_topic": state_t,
+            "options": ["active", "resting", "charging", "searching"], "state_topic": state_t,
             "value_template": "{{ value_json.mode }}", "icon": "mdi:cat", "device": dev, **avail})
         self._pub(f"{dp}/sensor/openpawtrack_{s}_active_today/config", {
             "name": "Active today", "unique_id": f"openpawtrack_{s}_active_today", "device_class": "duration",
             "unit_of_measurement": "min", "state_class": "total_increasing", "state_topic": state_t,
             "value_template": "{{ value_json.active_today_min }}", "icon": "mdi:run", "device": dev, **avail})
+        self._pub(f"{dp}/switch/openpawtrack_{s}_search/config", {
+            "name": "Search mode", "unique_id": f"openpawtrack_{s}_search", "icon": "mdi:magnify",
+            "command_topic": f"{self.base}/animal/{s}/search/set", "state_topic": state_t,
+            "value_template": "{{ 'ON' if value_json.search in ('starting', 'active') else 'OFF' }}",
+            "device": dev, **avail})
+        self._pub(f"{dp}/sensor/openpawtrack_{s}_search_status/config", {
+            "name": "Search status", "unique_id": f"openpawtrack_{s}_search_status", "device_class": "enum",
+            "options": ["idle", "starting", "active", "stopping", "failed", "rejected"], "state_topic": state_t,
+            "value_template": "{{ value_json.search }}", "icon": "mdi:magnify", "device": dev, **avail})
         self._announced.add(key)
 
     def publish_animal(self, a: AnimalState) -> None:
@@ -137,7 +160,7 @@ class Publisher:
             "active_device": fmt_id(a.active_device) if a.active_device is not None else None,
             "conflict": a.conflict, "stale": a.stale, "home": a.home,
             "last_fix": iso(a.fix_time), "last_motion": iso(a.still_since), "mode": a.mode,
-            "active_today_min": round(a.active_today_s / 60),
+            "active_today_min": round(a.active_today_s / 60), "search": a.search,
         }
         if a.lat is None:  # HA needs coordinates; leave the old position in place
             payload = {k: v for k, v in payload.items() if k not in ("latitude", "longitude", "gps_accuracy")}

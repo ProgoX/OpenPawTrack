@@ -116,6 +116,15 @@ def make_handler(core: Core, on_change, receiver_status):
                 # The key is shown exactly once; it is never returned by any GET.
                 return self._send(200, {"device_id": fmt_id(device_id), "key": key.hex(),
                                         "shell_command": f"opt key {key.hex()}"})
+            if path == "/api/search":
+                try:
+                    b = self._json_body()
+                    animal_id, on = int(b["animal_id"]), bool(b["on"])
+                except (KeyError, TypeError, ValueError):
+                    return self._send(400, {"error": "animal_id and on required"})
+                if not core.set_search(animal_id, on):
+                    return self._send(409, {"error": "no tracker for this animal"})
+                return self._send(200, {"ok": True})
             return self._send(404, {"error": "not found"})
 
         def do_DELETE(self):

@@ -27,7 +27,7 @@ Three traffic patterns:
 |---|---|---|
 | Uplink | tracker | every cycle (normal: 10 min, search: 5 s, charging: 30 min) |
 | RX1 downlink (`ACK`) | server | exactly 1 s after an uplink that has `ACK_REQ` set |
-| Ping-slot downlink (`CMD`) | server | in the tracker's ping slot (every 60 s), only when a command is pending |
+| Command (`CMD`) | server | any time, with a long preamble that the tracker's channel sampling catches (§7.2) |
 
 ## 2. Physical layer
 
@@ -39,7 +39,7 @@ Three traffic patterns:
 | Coding rate | 4/5 |
 | Header | explicit |
 | PHY CRC | on |
-| Preamble | 8 symbols uplink, **16 symbols downlink** (tolerates RX window jitter) |
+| Preamble | 8 symbols uplink; downlink **2500 symbols** (10.24 s) for a sampling tracker, **16 symbols** for `ACK` and in search mode |
 | Sync word | **0x12** (LoRa "private"; SX126x register value 0x1424) |
 | IQ | normal for uplink, **inverted for downlink** |
 | Tracker TX power | 14 dBm default, configurable up to 22 dBm |
@@ -373,35 +373,35 @@ skipped using `len` and answered with result 1.
 | Search-mode `POSITION` | every 12th frame (≈ once per minute) |
 | `HEARTBEAT` while charging | always |
 
-### 7.2 Ping slots (commands at any time)
+### 7.2 Commands at any time (channel sampling)
 
-- Period P = `PING_PERIOD_S` (60 s). Each device has a fixed offset within the
-  period:
+- Outside search mode the tracker samples the channel on its own: **50 ms of
+  reception, then 9 s of sleep** (SX126x RX duty cycle). It costs about
+  0.9 mAh per day.
+- The server sends a `CMD` with a preamble of **2500 symbols (10.24 s)**. That is
+  longer than one sampling period including the tolerance of the radio's RC
+  oscillator, so one sample always hits the preamble. The tracker then stays in
+  reception until the frame is complete. Both sides MUST configure the same
+  preamble length.
+- No common clock is needed, and the stock RUI3 firmware of the RAK3172 can
+  send it. The receiver hears no uplinks while it is sending.
+- **In search mode** the tracker receives all the time between its own frames.
+  The server MUST then send a command directly after an uplink, with a
+  16-symbol preamble.
+- One command costs 10.4 s of airtime. The 9 % limit allows about 30 per hour.
 
-  ```
-  offset_ms = 1000 + ((device_id × 2654435761) mod 2³²) mod (P×1000 − 2000)
-  slot      = floor(unix_ms / (P×1000)) × P×1000 + offset_ms
-  ```
-
-  The offsets spread multiple trackers across the minute.
-- The server starts the preamble of a `CMD` at exactly `slot` (UTC), and only
-  when a command is pending for that device.
-- The tracker opens its receiver at `slot − guard` and listens for
-  `(2·guard + preamble)` with a symbol timeout, where
-  `guard = 10 ms + 2 × 30 ppm × (time since last sync)`, capped at 2 s.
-  Without `TIME_VALID` the tracker skips ping slots.
-- Ping slots are active in every state except `CHARGING` (there, the RX1
-  window after each heartbeat is enough).
+> This replaces the ping slots of the first draft (one window per minute, timed
+> by GPS or `ACK`). They needed a custom receiver firmware with precisely timed
+> transmissions. `ping_slot_offset_ms` stays in the reference codec, but
+> nothing uses it.
 
 ### 7.3 Command delivery
 
-1. The core service queues the commands. If an RX1 window comes first, it puts
-   them into the `ACK`. Otherwise it sends a `CMD` in the next ping slot.
+1. The core service sends the `CMD` as described in §7.2.
 2. The tracker executes the commands and answers with `CMD_ACK`
-   (`cmd_seq` = downlink seq) after a random 0–2 s delay, subject to its duty
-   cycle.
-3. Without a `CMD_ACK`, the server repeats the **identical** frame in the next
-   ping slots, up to 10 times, then reports the command as failed.
+   (`cmd_seq` = downlink seq) after 500 ms, subject to its duty cycle.
+3. Without a `CMD_ACK`, the server repeats the **identical** frame every 25 s, up
+   to 6 times in total, then reports the command as failed.
 4. A tracker that receives a frame with a `seq` equal to the last executed one
    re-sends `CMD_ACK` without executing again.
 
