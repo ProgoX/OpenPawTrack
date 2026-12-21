@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+#include <stdio.h>
 #include <string.h>
 #include "nmea.h"
 
@@ -162,4 +163,16 @@ bool nmea_feed(struct nmea_state *st, const char *line)
 		return true;
 	}
 	return false;
+}
+
+size_t nmea_build(char *out, size_t size, const char *body)
+{
+	uint8_t cs = 0;
+
+	for (const char *p = body; *p; p++) {
+		cs ^= (uint8_t)*p;
+	}
+	int n = snprintf(out, size, "$%s*%02X\r\n", body, cs);
+
+	return n > 0 && (size_t)n < size ? (size_t)n : 0;
 }

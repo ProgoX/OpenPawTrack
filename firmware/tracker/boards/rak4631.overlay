@@ -5,6 +5,7 @@
  *    so the .uf2 file can be dropped onto the RAK4631 USB drive
  *  - RAK12501 GNSS (Quectel L76K) in sensor slot A: UART1, 9600 baud,
  *    powered through 3V3_S (WB_IO2)
+ *  - RAK1904 accelerometer (LIS3DH) in sensor slot C: I2C1, interrupt on WB_IO3
  *  - battery voltage on AIN3 (P0.05)
  */
 &flash0 {
@@ -22,9 +23,16 @@
 		io-channels = <&adc 3>;
 		gnss-uart = <&uart1>;
 		gnss-power-gpios = <&gpio1 2 GPIO_ACTIVE_HIGH>;   /* WB_IO2 -> 3V3_S */
+		motion-i2c = <&i2c0>;
+		motion-int-gpios = <&gpio0 21 GPIO_ACTIVE_HIGH>; /* WB_IO3 */
 		led-green-gpios = <&gpio1 3 GPIO_ACTIVE_HIGH>;    /* LED1 */
 		led-blue-gpios = <&gpio1 4 GPIO_ACTIVE_HIGH>;     /* LED2 */
 	};
+};
+
+&i2c0 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_FAST>;
 };
 
 &uart1 {

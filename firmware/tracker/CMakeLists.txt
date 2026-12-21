@@ -14,4 +14,6 @@ target_sources(app PRIVATE
   src/battery.c
   src/shell_cmds.c
   src/usb_power.c
+  src/activity.c
+  src/motion.c
 )

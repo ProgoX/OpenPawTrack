@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * OpenPawTrack tracker firmware, milestone M2 (in progress):
- * every interval: GPS fix -> encrypted POSITION frame -> LoRa.
+ * every interval: GPS fix -> encrypted POSITION frame -> LoRa. After 10 min
+ * without motion: a short REST frame instead, no GPS. Motion ends the rest.
  * Between cycles, USB (without a cable), the GNSS UART and the radio are off.
- * Accelerometer, rest detection and adaptive GPS follow.
+ * Adaptive GPS follows.
  */
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
@@ -19,11 +20,27 @@ static const struct gpio_dt_spec led_green = GPIO_DT_SPEC_GET(USER_NODE, led_gre
 static const struct gpio_dt_spec led_blue = GPIO_DT_SPEC_GET(USER_NODE, led_blue_gpios);
 
 static K_SEM_DEFINE(wake, 0, 1);
+static volatile bool force;     /* a cycle was requested on the console */
+static volatile bool resting;
+static uint32_t rest_threshold_s = 600;
 static struct app_status status = {.last_tx_err = 0};
 
 void app_trigger_send(void)
 {
+	force = true;
 	k_sem_give(&wake);
+}
+
+void app_on_motion(void)
+{
+	if (resting) {
+		k_sem_give(&wake);
+	}
+}
+
+uint32_t *app_rest_threshold_s(void)
+{
+	return &rest_threshold_s;
 }
 
 const struct app_status *app_status(void)
@@ -38,11 +55,38 @@ static void flash(const struct gpio_dt_spec *led, int ms)
 	gpio_pin_set_dt(led, 0);
 }
 
+static void send(const uint8_t *plain, size_t n, uint32_t seq)
+{
+	uint8_t frame[OPT_MAX_FRAME_LEN];
+	int len = opt_seal(store_key(), store_device_id(), seq, OPT_UPLINK, plain, n, frame);
+
+	status.last_tx_err = len > 0 ? radio_send(frame, len) : -EINVAL;
+	if (!status.last_tx_err) {
+		status.uplinks++;
+		status.last_tx_uptime_ms = k_uptime_get();
+		flash(&led_green, 80);
+	}
+}
+
+static void rest(void)
+{
+	uint8_t plain[32];
+	uint8_t state = gnss_unix_time() ? OPT_ST_TIME_VALID : 0;
+	uint16_t min = motion_rest_min();
+	size_t n = opt_build_rest(plain, state, battery_mv(), motion_activity(), min);
+	uint32_t seq = store_next_seq();
+
+	send(plain, n, seq);
+	status.rests++;
+	LOG_INF("REST seq %u, %u min without motion, tx %d", seq, min, status.last_tx_err);
+	gnss_check_standby();
+}
+
 static void cycle(void)
 {
 	struct gnss_result g;
-	uint8_t plain[32], frame[OPT_MAX_FRAME_LEN];
-	uint8_t state = OPT_ST_MOVING; /* no accelerometer yet (M2): always "moving" */
+	uint8_t plain[32];
+	uint8_t state = motion_is_moving(rest_threshold_s) ? OPT_ST_MOVING : 0;
 	bool ever = gnss_last()->valid;
 
 	gpio_pin_set_dt(&led_blue, 1);
@@ -69,16 +113,10 @@ static void cycle(void)
 		state |= OPT_ST_TIME_VALID;
 	}
 
-	size_t n = opt_build_position(plain, state, battery_mv(), 0, &g.fix, g.sats, g.ttff_s);
+	size_t n = opt_build_position(plain, state, battery_mv(), motion_activity(), &g.fix, g.sats, g.ttff_s);
 	uint32_t seq = store_next_seq();
-	int len = opt_seal(store_key(), store_device_id(), seq, OPT_UPLINK, plain, n, frame);
 
-	status.last_tx_err = len > 0 ? radio_send(frame, len) : -EINVAL;
-	if (!status.last_tx_err) {
-		status.uplinks++;
-		status.last_tx_uptime_ms = k_uptime_get();
-		flash(&led_green, 80);
-	}
+	send(plain, n, seq);
 	LOG_INF("POSITION seq %u %s, tx %d", seq, ok ? "with fix" : "without fix", status.last_tx_err);
 }
 
@@ -92,6 +130,7 @@ int main(void)
 	if (store_init() || gnss_init() || radio_init() || battery_init()) {
 		LOG_ERR("init failed, check the hardware (GNSS in slot A?)");
 	}
+	(void)motion_init(); /* without the sensor, every cycle uses GPS */
 
 	for (;;) {
 		if (!store_has_key()) {
@@ -101,7 +140,18 @@ int main(void)
 			k_sem_take(&wake, K_SECONDS(30));
 			continue;
 		}
-		cycle();
+		resting = false;
+		k_sem_reset(&wake); /* requests are kept in `force`, motion in the sensor state */
+		if (force || motion_is_moving(rest_threshold_s)) {
+			force = false;
+			cycle();
+		} else {
+			rest();
+			resting = true;
+			if (motion_is_moving(rest_threshold_s)) {
+				continue; /* it moved while the REST frame was sent */
+			}
+		}
 		k_sem_take(&wake, K_SECONDS(store_params()->interval_s));
 	}
 	return 0;

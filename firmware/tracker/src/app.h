@@ -8,7 +8,7 @@
 #include "proto.h"
 
 #define FW_MAJOR 0
-#define FW_MINOR 3
+#define FW_MINOR 4
 
 /* gnss.c */
 struct gnss_result {
@@ -19,6 +19,9 @@ struct gnss_result {
 };
 int gnss_init(void);
 void gnss_power(bool on);
+void gnss_rail(bool on);          /* 3V3_S, shared by all sensor slots */
+void gnss_check_standby(void);     /* call now and then while resting */
+const char *gnss_sleep_state(void);
 bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s);
 const struct gnss_result *gnss_last(void);
 uint32_t gnss_unix_time(void);    /* 0 if never synced */
@@ -48,13 +51,31 @@ uint32_t store_device_id(void);
 int battery_init(void);
 int battery_mv(void);
 
+/* motion.c */
+enum motion_supply {
+	MOTION_NONE,        /* no sensor found */
+	MOTION_ON_3V3_S,    /* loses power with the GNSS rail */
+	MOTION_ALWAYS_ON,
+};
+int motion_init(void);
+void motion_pause(void);
+void motion_resume(void);
+enum motion_supply motion_supply(void);
+bool motion_active(void);
+bool motion_is_moving(uint32_t threshold_s);   /* true if no sensor is watching */
+uint16_t motion_activity(void);
+uint16_t motion_rest_min(void);
+
 /* usb_power.c */
 void usb_power_init(void);         /* USB only while a cable is plugged in */
 
 /* main.c */
 void app_trigger_send(void);
+void app_on_motion(void);
+uint32_t *app_rest_threshold_s(void);   /* not saved, back to 600 s after a reboot */
 struct app_status {
 	uint32_t uplinks;
+	uint32_t rests;
 	uint32_t fix_ok;
 	uint32_t fix_fail;
 	int last_tx_err;

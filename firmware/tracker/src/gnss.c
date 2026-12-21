@@ -1,5 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* RAK12501 (Quectel L76K) on UART1: power control and NMEA position acquisition. */
+/*
+ * RAK12501 (Quectel L76K) on UART1: power control and NMEA position acquisition.
+ *
+ * Between cycles the module is switched off through 3V3_S. If the accelerometer
+ * hangs on the same rail, the rail stays on and the module is sent to standby
+ * ($PCAS12) instead. Only a power cycle wakes it from there. If it ignores the
+ * command, the rail is cut anyway and the tracker works without motion detection.
+ */
 #include <stdlib.h>
 #include <string.h>
 #include <zephyr/drivers/gpio.h>
@@ -22,6 +29,8 @@ K_MSGQ_DEFINE(nmea_q, LINE_MAX, 8, 1);
 static char rx_line[LINE_MAX];
 static size_t rx_len;
 static struct gnss_result last;
+static bool rail_on;
+static const char *sleep_state = "off";
 static uint32_t time_base_unix;
 static int64_t time_base_uptime_ms;
 
@@ -61,6 +70,59 @@ static void uart_active(bool on)
 	}
 }
 
+void gnss_rail(bool on)
+{
+	gpio_pin_set_dt(&pwr, on);
+	rail_on = on;
+}
+
+static void listen(bool on)
+{
+	if (on) {
+		uart_active(true);
+		k_msgq_purge(&nmea_q);
+		uart_irq_rx_enable(uart);
+	} else {
+		uart_irq_rx_disable(uart);
+		uart_active(false);
+	}
+}
+
+/* The module sends every second while it is awake. */
+static bool silent(void)
+{
+	char line[LINE_MAX];
+
+	k_msgq_purge(&nmea_q);
+	return k_msgq_get(&nmea_q, line, K_MSEC(2500)) != 0;
+}
+
+static bool enter_standby(void)
+{
+	char cmd[32];
+	size_t n = nmea_build(cmd, sizeof(cmd), "PCAS12,65535");
+
+	for (int attempt = 0; attempt < 2; attempt++) {
+		for (size_t i = 0; i < n; i++) {
+			uart_poll_out(uart, cmd[i]);
+		}
+		k_msleep(1500); /* let the sentences of the current second pass */
+		if (silent()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void rail_off(void)
+{
+	if (motion_supply() == MOTION_ON_3V3_S) {
+		motion_pause();
+	}
+	gnss_rail(false);
+	sleep_state = "off";
+}
+
 int gnss_init(void)
 {
 	if (!device_is_ready(uart) || !gpio_is_ready_dt(&pwr)) {
@@ -76,15 +138,48 @@ int gnss_init(void)
 void gnss_power(bool on)
 {
 	if (on) {
-		gpio_pin_set_dt(&pwr, 1);
-		uart_active(true);
-		k_msgq_purge(&nmea_q);
-		uart_irq_rx_enable(uart);
-	} else {
-		uart_irq_rx_disable(uart);
-		uart_active(false);
-		gpio_pin_set_dt(&pwr, 0);
+		if (rail_on) {
+			rail_off();
+			k_msleep(300); /* let the rail discharge */
+		}
+		gnss_rail(true);
+		sleep_state = "awake";
+		listen(true);
+		if (motion_supply() == MOTION_ON_3V3_S) {
+			motion_resume();
+		}
+		return;
 	}
+	bool standby = motion_supply() == MOTION_ON_3V3_S && motion_active() && enter_standby();
+
+	listen(false);
+	if (standby) {
+		sleep_state = "standby";
+	} else {
+		if (motion_supply() == MOTION_ON_3V3_S) {
+			LOG_WRN("no GNSS standby: rail off, no motion detection until the next cycle");
+		}
+		rail_off();
+	}
+}
+
+void gnss_check_standby(void)
+{
+	if (!rail_on) {
+		return;
+	}
+	listen(true);
+	if (silent()) {
+		listen(false);
+		return;
+	}
+	LOG_WRN("GNSS module woke up, sending it back to standby");
+	gnss_power(false);
+}
+
+const char *gnss_sleep_state(void)
+{
+	return sleep_state;
 }
 
 bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s)

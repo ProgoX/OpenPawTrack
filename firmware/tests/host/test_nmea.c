@@ -22,6 +22,11 @@ static const char *sentence(const char *body)
 int main(void)
 {
 	struct nmea_state st = {0};
+	char cmd[32];
+
+	CHECK(nmea_build(cmd, sizeof(cmd), "PCAS12,65535") == strlen(sentence("PCAS12,65535")) &&
+	      !strcmp(cmd, sentence("PCAS12,65535")), "build %s", cmd);
+	CHECK(nmea_build(cmd, 10, "PCAS12,65535") == 0, "build too long");
 
 	/* Munich, 2026-12-04 13:00:05 UTC */
 	CHECK(nmea_feed(&st, sentence("GNRMC,130005.000,A,4808.2292,N,01134.5674,E,0.00,0.00,041226,,,A")), "rmc");

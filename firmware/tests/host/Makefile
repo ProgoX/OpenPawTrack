@@ -2,9 +2,10 @@
 SRC := ../../tracker/src
 CFLAGS := -std=c11 -O1 -Wall -Wextra -Werror -I$(SRC) -I.
 
-test: test_proto test_nmea
+test: test_proto test_nmea test_activity
 	./test_proto
 	./test_nmea
+	./test_activity
 
 vectors.h: ../../../docs/test-vectors.json gen_vectors_h.py
 	python3 gen_vectors_h.py $@
@@ -15,6 +16,9 @@ test_proto: test_proto.c vectors.h $(SRC)/proto.c $(SRC)/aes128.c $(SRC)/proto.h
 test_nmea: test_nmea.c $(SRC)/nmea.c $(SRC)/nmea.h
 	$(CC) $(CFLAGS) -fsanitize=address,undefined -o $@ test_nmea.c $(SRC)/nmea.c
 
+test_activity: test_activity.c $(SRC)/activity.c $(SRC)/activity.h
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -o $@ test_activity.c $(SRC)/activity.c
+
 clean:
-	rm -f test_proto test_nmea vectors.h
+	rm -f test_proto test_nmea test_activity vectors.h
 .PHONY: test clean

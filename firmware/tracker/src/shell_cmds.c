@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* USB console commands: opt id | key | status | send | gps | interval | txpower | reboot */
+/* USB console commands: opt id | key | status | motion | rest | send | gps | interval | txpower | reboot */
 #include <stdlib.h>
 #include <string.h>
 #include <zephyr/shell/shell.h>
@@ -51,6 +51,21 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "GPS        %u fixes, %u timeouts, last fix %s", st->fix_ok, st->fix_fail,
 		    g->valid ? "yes" : "none");
 	shell_print(sh, "UTC        %u", gnss_unix_time());
+	shell_print(sh, "motion     %s, GNSS %s, %u REST frames",
+		    motion_active() ? "watching" : "not watching", gnss_sleep_state(), st->rests);
+	return 0;
+}
+
+static int cmd_motion(const struct shell *sh, size_t argc, char **argv)
+{
+	static const char *const names[] = {"not found", "on 3V3_S", "always on"};
+	uint32_t thr = *app_rest_threshold_s();
+
+	shell_print(sh, "sensor     %s, %s", names[motion_supply()],
+		    motion_active() ? "watching" : "not watching");
+	shell_print(sh, "state      %s (rest after %u s)", motion_is_moving(thr) ? "moving" : "resting", thr);
+	shell_print(sh, "activity   %u windows of 5 s, last motion %u min ago", motion_activity(),
+		    motion_rest_min());
 	return 0;
 }
 
@@ -110,6 +125,20 @@ static int cmd_txpower(const struct shell *sh, size_t argc, char **argv)
 	return err;
 }
 
+static int cmd_rest(const struct shell *sh, size_t argc, char **argv)
+{
+	char *end;
+	unsigned long v = strtoul(argv[1], &end, 10);
+
+	if (*end || v < 30 || v > 86400) {
+		shell_error(sh, "value must be 30..86400");
+		return -EINVAL;
+	}
+	*app_rest_threshold_s() = v;
+	shell_print(sh, "rest after %lu s, until the next reboot", v);
+	return 0;
+}
+
 static int cmd_reboot(const struct shell *sh, size_t argc, char **argv)
 {
 	sys_reboot(SYS_REBOOT_COLD);
@@ -120,6 +149,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(opt_cmds,
 	SHELL_CMD(id, NULL, "Show the device ID", cmd_id),
 	SHELL_CMD_ARG(key, NULL, "Set the 128-bit key: opt key <32 hex chars>", cmd_key, 2, 0),
 	SHELL_CMD(status, NULL, "Show status", cmd_status),
+	SHELL_CMD(motion, NULL, "Show the motion sensor", cmd_motion),
+	SHELL_CMD_ARG(rest, NULL, "Rest after s without motion, for testing (30..86400)", cmd_rest, 2, 0),
 	SHELL_CMD(gps, NULL, "Show the last GPS fix", cmd_gps),
 	SHELL_CMD(send, NULL, "Run a cycle now (GPS fix + send)", cmd_send),
 	SHELL_CMD_ARG(interval, NULL, "Report interval in s (30..86400)", cmd_interval, 2, 0),

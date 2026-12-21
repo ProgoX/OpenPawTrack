@@ -7,10 +7,12 @@
 
 ## Tracker
 
-Every 10 minutes: GPS fix (RAK12501 / Quectel L76K) → encrypted `POSITION`
-frame (AES-128-CCM) → LoRa 869.525 MHz SF9. Key, frame counter and parameters
-are kept in flash. A USB console provides `opt id | key | status | gps | send |
-interval | gpstimeout | txpower | reboot`.
+Every 10 minutes while the cat moves: GPS fix (RAK12501 / Quectel L76K) →
+encrypted `POSITION` frame (AES-128-CCM) → LoRa 869.525 MHz SF9. After 10
+minutes without motion a short `REST` frame replaces the GPS fix until the cat
+moves again. Key, frame counter and parameters are kept in flash. A USB console
+provides `opt id | key | status | motion | rest | gps | send | interval |
+gpstimeout | txpower | reboot`.
 
 | File | Job |
 |---|---|
@@ -19,6 +21,8 @@ interval | gpstimeout | txpower | reboot`.
 | `src/gnss.c` | GNSS power and UART, fix acquisition |
 | `src/radio.c` | SX1262 transmit, 9 % duty-cycle guard |
 | `src/store.c` | key, counter, parameters (Zephyr settings/NVS) |
+| `src/motion.c` | accelerometer (LIS3DH) interrupt |
+| `src/activity.c` | activity counter and rest detection (no Zephyr dependency) |
 | `src/usb_power.c` | USB only while a cable is plugged in |
 | `src/battery.c` | battery voltage (AIN3) |
 | `src/shell_cmds.c` | console commands |
