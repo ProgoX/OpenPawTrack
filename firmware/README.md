@@ -5,7 +5,7 @@
 | `tracker/` | Tracker firmware (Zephyr RTOS, board `rak4631`) |
 | `tests/host/` | Host unit tests of the protocol codec, AES-CCM and NMEA parser, checked against `docs/test-vectors.json` |
 
-## Tracker (M1)
+## Tracker
 
 Every 10 minutes: GPS fix (RAK12501 / Quectel L76K) → encrypted `POSITION`
 frame (AES-128-CCM) → LoRa 869.525 MHz SF9. Key, frame counter and parameters
@@ -19,6 +19,7 @@ interval | gpstimeout | txpower | reboot`.
 | `src/gnss.c` | GNSS power and UART, fix acquisition |
 | `src/radio.c` | SX1262 transmit, 9 % duty-cycle guard |
 | `src/store.c` | key, counter, parameters (Zephyr settings/NVS) |
+| `src/usb_power.c` | USB only while a cable is plugged in |
 | `src/battery.c` | battery voltage (AIN3) |
 | `src/shell_cmds.c` | console commands |
 | `src/main.c` | main loop |

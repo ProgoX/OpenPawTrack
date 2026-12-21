@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * OpenPawTrack tracker firmware, milestone M1:
+ * OpenPawTrack tracker firmware, milestone M2 (in progress):
  * every interval: GPS fix -> encrypted POSITION frame -> LoRa.
- * Power optimisation (accelerometer, rest detection, adaptive GPS) follows in M2.
+ * Between cycles, USB (without a cable), the GNSS UART and the radio are off.
+ * Accelerometer, rest detection and adaptive GPS follow.
  */
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
@@ -87,6 +88,7 @@ int main(void)
 	gpio_pin_configure_dt(&led_blue, GPIO_OUTPUT_INACTIVE);
 
 	LOG_INF("OpenPawTrack tracker %d.%d", FW_MAJOR, FW_MINOR);
+	(void)usb_power_init();
 	if (store_init() || gnss_init() || radio_init() || battery_init()) {
 		LOG_ERR("init failed, check the hardware (GNSS in slot A?)");
 	}
