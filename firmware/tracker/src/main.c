@@ -88,7 +88,7 @@ int main(void)
 	gpio_pin_configure_dt(&led_blue, GPIO_OUTPUT_INACTIVE);
 
 	LOG_INF("OpenPawTrack tracker %d.%d", FW_MAJOR, FW_MINOR);
-	(void)usb_power_init();
+	usb_power_init();
 	if (store_init() || gnss_init() || radio_init() || battery_init()) {
 		LOG_ERR("init failed, check the hardware (GNSS in slot A?)");
 	}

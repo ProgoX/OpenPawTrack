@@ -5,6 +5,7 @@
  * The board code enables USB at boot; here it is switched off again on battery.
  */
 #include <hal/nrf_power.h>
+#include <zephyr/init.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/usb/usbd.h>
 #include "app.h"
@@ -34,18 +35,34 @@ static void usb_msg_cb(struct usbd_context *const ctx, const struct usbd_msg *co
 	}
 }
 
-int usb_power_init(void)
+static bool cb_ok = true;
+
+/* Zephyr accepts the callback only before the board code enables USB, which
+ * happens at CONFIG_APPLICATION_INIT_PRIORITY.
+ */
+static int usb_register_cb(void)
 {
 	STRUCT_SECTION_FOREACH(usbd_context, ctx) {
 		int err = usbd_msg_register_cb(ctx, usb_msg_cb);
 
 		if (err) {
-			LOG_ERR("USB callback: %d", err); /* USB stays on, the console keeps working */
-			return err;
-		}
-		if (!vbus_present()) {
-			usb_set(ctx, false);
+			LOG_ERR("USB callback: %d", err);
+			cb_ok = false;
 		}
 	}
 	return 0;
+}
+
+SYS_INIT(usb_register_cb, APPLICATION, 0);
+BUILD_ASSERT(CONFIG_APPLICATION_INIT_PRIORITY > 0);
+
+void usb_power_init(void)
+{
+	/* without the callback, USB could not be switched on again: leave it on */
+	if (!cb_ok || vbus_present()) {
+		return;
+	}
+	STRUCT_SECTION_FOREACH(usbd_context, ctx) {
+		usb_set(ctx, false);
+	}
 }
