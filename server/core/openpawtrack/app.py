@@ -32,7 +32,7 @@ class App:
                                         cfg.receiver_id, self.frames.put)
         else:
             self.receiver = Rui3Receiver(cfg.serial_port, cfg.serial_baud, cfg.rui3_init,
-                                         cfg.receiver_id, self.frames.put)
+                                         cfg.receiver_id, self.frames.put, self.pub.publish_receiver)
         self.web = WebServer(cfg.web_host, cfg.web_port, self.core, self.republish_all,
                              lambda: getattr(self.receiver, "status", "?"), cfg.web_allowed_ips)
 
@@ -58,6 +58,8 @@ class App:
     def run(self) -> None:
         log.info("OpenPawTrack core %s starting (db %s, receiver %s)", __version__, self.cfg.db_path,
                  self.cfg.serial_port)
+        self.pub.receiver_id = self.cfg.receiver_id
+        self.pub.receiver_status = getattr(self.receiver, "status", "starting")
         self.pub.start(self.core)
         self.web.start()
         self.receiver.start()

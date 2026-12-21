@@ -43,30 +43,80 @@ def parse_rui3_line(line: str, pending: dict) -> tuple[bytes, int, float] | None
     return None
 
 
+CHECK_INTERVAL_S = 300       # ask the module "AT" this often
+RETRY_INTERVAL_S = 30        # and this often after it did not answer
+NOT_RESPONDING = "not responding"
+
+
 class Rui3Receiver(threading.Thread):
+    """status: starting | receiving | not responding | error: ...
+
+    "not responding" means that commands get no answer. Frames may still arrive,
+    e.g. when only the wire from the adapter's TX to the module's RX is loose.
+    """
+
     def __init__(self, port: str, baud: int, init_cmds: list[str], receiver_id: str,
-                 on_frame: Callable[[RawFrame], None]):
+                 on_frame: Callable[[RawFrame], None], on_status: Callable[[str], None] | None = None):
         super().__init__(daemon=True, name=f"rui3-{receiver_id}")
         self.port, self.baud, self.init_cmds = port, baud, init_cmds
-        self.receiver_id, self.on_frame = receiver_id, on_frame
+        self.receiver_id, self.on_frame, self.on_status = receiver_id, on_frame, on_status
         self.stop_event = threading.Event()
         self.status = "starting"
+        self._pending: dict = {}
 
-    def _cmd(self, ser, cmd: str, timeout: float = 2.0) -> str:
-        ser.reset_input_buffer()
+    def _set_status(self, status: str) -> None:
+        if status == self.status:
+            return
+        self.status = status
+        if self.on_status:
+            self.on_status(status)
+
+    def _line(self, line: str) -> bool:
+        """Handle a line the module sends on its own. False if it is something else."""
+        res = parse_rui3_line(line, self._pending)
+        if res:
+            data, rssi, snr = res
+            self.on_frame(RawFrame(data, rssi, snr, self.receiver_id))
+            return True
+        return line.startswith("+EVT")
+
+    def _cmd(self, ser, cmd: str, timeout: float = 2.0) -> str | None:
+        """Send a command and return the answer, None if there is none. Frames that arrive meanwhile count."""
         ser.write((cmd + "\r\n").encode())
         deadline, out = time.time() + timeout, []
         while time.time() < deadline:
             line = ser.readline().decode(errors="replace").strip()
-            if not line:
+            if not line or self._line(line):
                 continue
             out.append(line)
             if line == "OK" or "ERROR" in line or line.startswith("AT_"):
                 break
-        reply = " | ".join(out) or "(no reply)"
-        lvl = logging.INFO if reply.endswith("OK") else logging.WARNING
-        log.log(lvl, "receiver %s: %s -> %s", self.receiver_id, cmd, reply)
-        return reply
+        return " | ".join(out) or None
+
+    def _init_module(self, ser) -> bool:
+        """Send the start-up commands. False if the module answered none of them."""
+        answered = False
+        for cmd in self.init_cmds:
+            reply = self._cmd(ser, cmd)
+            answered = answered or reply is not None
+            log.log(logging.INFO if reply and reply.endswith("OK") else logging.WARNING,
+                    "receiver %s: %s -> %s", self.receiver_id, cmd, reply or "(no reply)")
+            if cmd.startswith("AT+NWM"):
+                time.sleep(2)  # module may reboot when switching work mode
+        return answered
+
+    def _check(self, ser) -> None:
+        """Does the module still answer? One missed answer is repeated before it counts."""
+        if self._cmd(ser, "AT") is not None or self._cmd(ser, "AT") is not None:
+            if self.status == NOT_RESPONDING:
+                log.info("receiver %s: answers again, setting it up", self.receiver_id)
+                if not self._init_module(ser):
+                    return
+            self._set_status("receiving")
+        elif self.status != NOT_RESPONDING:
+            log.warning("receiver %s: does not answer; check the wire from the adapter's TX to RX2",
+                        self.receiver_id)
+            self._set_status(NOT_RESPONDING)
 
     def run(self) -> None:
         import serial  # pyserial
@@ -74,25 +124,21 @@ class Rui3Receiver(threading.Thread):
         while not self.stop_event.is_set():
             try:
                 with serial.Serial(self.port, self.baud, timeout=1) as ser:
-                    for cmd in self.init_cmds:
-                        self._cmd(ser, cmd)
-                        if cmd.startswith("AT+NWM"):
-                            time.sleep(2)  # module may reboot when switching work mode
-                    self.status = "receiving"
+                    ser.reset_input_buffer()
+                    self._pending.clear()
+                    self._set_status("receiving" if self._init_module(ser) else NOT_RESPONDING)
                     backoff = 2
-                    pending: dict = {}
+                    checked = time.monotonic()
                     while not self.stop_event.is_set():
-                        line = ser.readline().decode(errors="replace")
-                        if not line.strip():
-                            continue
-                        res = parse_rui3_line(line, pending)
-                        if res:
-                            data, rssi, snr = res
-                            self.on_frame(RawFrame(data, rssi, snr, self.receiver_id))
-                        elif line.startswith("+EVT") or "ERROR" in line:
-                            log.debug("receiver %s: %s", self.receiver_id, line.strip())
+                        line = ser.readline().decode(errors="replace").strip()
+                        if line and not self._line(line) and "ERROR" in line:
+                            log.debug("receiver %s: %s", self.receiver_id, line)
+                        wait = RETRY_INTERVAL_S if self.status == NOT_RESPONDING else CHECK_INTERVAL_S
+                        if time.monotonic() - checked >= wait:
+                            self._check(ser)
+                            checked = time.monotonic()
             except Exception as exc:  # serial errors, unplugged adapter
-                self.status = f"error: {exc}"
+                self._set_status(f"error: {exc}")
                 log.error("receiver %s: %s (retry in %d s)", self.receiver_id, exc, backoff)
                 self.stop_event.wait(backoff)
                 backoff = min(backoff * 2, 60)

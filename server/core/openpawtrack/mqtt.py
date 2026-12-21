@@ -29,6 +29,8 @@ class Publisher:
         self.client = None
         self._announced: set[str] = set()
         self.base = cfg.base_topic.rstrip("/")
+        self.receiver_id = "home"
+        self.receiver_status = "starting"
 
     # ------------------------------------------------------------------
     def start(self, core) -> None:
@@ -50,6 +52,7 @@ class Publisher:
                 self.publish_device(d)
             for a in animals:
                 self.publish_animal(a)
+            self.publish_receiver(self.receiver_status)
 
         c.on_connect = on_connect
         c.reconnect_delay_set(2, 60)
@@ -74,6 +77,24 @@ class Publisher:
     def _ha_device(self, ident: str, name: str, model: str) -> dict:
         return {"identifiers": [ident], "name": name, "manufacturer": "OpenPawTrack",
                 "model": model, "sw_version": self.version}
+
+    def publish_receiver(self, status: str) -> None:
+        """A problem is everything except receiving; "starting" is not one yet."""
+        self.receiver_status = status
+        rid = slug(self.receiver_id)
+        state_t = f"{self.base}/receiver/{rid}/state"
+        if f"receiver:{rid}" not in self._announced:
+            self._pub(f"{self.cfg.discovery_prefix}/binary_sensor/openpawtrack_receiver_{rid}_problem/config", {
+                "name": "Problem", "unique_id": f"openpawtrack_receiver_{rid}_problem",
+                "device_class": "problem", "state_topic": state_t,
+                "value_template": "{{ 'ON' if value_json.problem else 'OFF' }}",
+                "json_attributes_topic": state_t,
+                "device": self._ha_device(f"openpawtrack_receiver_{rid}", f"Receiver {self.receiver_id}",
+                                          "Receiver (RAK3172)"),
+                "availability_topic": f"{self.base}/status"})
+            self._announced.add(f"receiver:{rid}")
+        self._pub(state_t, {"status": status,
+                            "problem": status not in ("starting", "receiving", "simulating")})
 
     def _announce_animal(self, a: AnimalState) -> None:
         key = f"animal:{a.animal_id}"

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+- The add-on asks the receiver every 5 minutes whether it still answers. New
+  sensor "Receiver ... Problem"; the receiver is set up again when it is back.
+- Frames that arrive while the receiver is being set up are no longer lost.
+
 ## 0.2.0
 - New per animal: last motion, mode (active, resting, charging) and active
   minutes today.

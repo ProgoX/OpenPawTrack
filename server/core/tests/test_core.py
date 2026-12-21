@@ -168,6 +168,17 @@ def test_old_database_gets_the_new_columns(tmp_path):
     assert Core(Database(path)).device_state(0xA1).mode == "active"
 
 
+def test_receiver_problem_is_published():
+    pub, sent = Publisher(MqttConfig(), "test"), {}
+    pub._pub = lambda topic, payload, retain=True: sent.__setitem__(topic, payload)
+    for status, problem in (("starting", False), ("receiving", False), ("not responding", True),
+                            ("error: gone", True), ("simulating", False)):
+        pub.publish_receiver(status)
+        assert sent["openpawtrack/receiver/home/state"] == {"status": status, "problem": problem}
+    cfg = sent["homeassistant/binary_sensor/openpawtrack_receiver_home_problem/config"]
+    assert cfg["device_class"] == "problem"
+
+
 def test_mqtt_payloads():
     db, core, key = setup()
     res = core.handle(rest(key, 1, T0, 12))
