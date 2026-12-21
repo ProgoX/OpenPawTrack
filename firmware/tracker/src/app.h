@@ -9,7 +9,7 @@
 #include "proto.h"
 
 #define FW_MAJOR 0
-#define FW_MINOR 6
+#define FW_MINOR 7
 
 /* gnss.c */
 struct gnss_result {
@@ -26,12 +26,24 @@ void gnss_rail(bool on);          /* 3V3_S, shared by all sensor slots */
 void gnss_check_standby(void);     /* call now and then while resting */
 const char *gnss_sleep_state(void);
 bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s);
+bool gnss_track(struct gnss_result *res, uint32_t wait_ms);  /* module stays on: next fix */
 const struct gnss_result *gnss_last(void);      /* last fix */
 const struct gnss_result *gnss_attempt(void);   /* last attempt, with or without a fix */
 uint32_t gnss_unix_time(void);    /* 0 if never synced */
 
 /* radio.c */
+enum radio_listen { RADIO_OFF, RADIO_SAMPLING, RADIO_CONTINUOUS };
+#define RADIO_SAMPLE_MS 50
+#define RADIO_SLEEP_MS  9000
+struct radio_frame {
+	uint8_t len;
+	int16_t rssi;
+	uint8_t data[OPT_MAX_FRAME_LEN];
+};
 int radio_init(void);
+void radio_listen(enum radio_listen mode);   /* resumes by itself after radio_send() */
+bool radio_get(struct radio_frame *f);
+bool radio_waiting(void);
 int radio_send(const uint8_t *data, size_t len);
 uint32_t radio_airtime_last_hour_ms(void);
 
@@ -50,6 +62,8 @@ uint32_t store_peek_seq(void);
 struct opt_params *store_params(void);
 int store_save_params(void);
 uint32_t store_device_id(void);
+bool store_last_downlink(uint32_t *seq);   /* false if there was none with this key */
+int store_set_downlink(uint32_t seq);
 
 /* battery.c */
 int battery_init(void);
@@ -81,6 +95,9 @@ bool temperature_c(float *c);
 void app_trigger_send(void);
 void app_on_motion(void);
 void app_on_usb(void);
+void app_on_downlink(void);
+void app_search(uint32_t seconds);     /* 0 stops */
+uint32_t app_search_left_s(void);
 void app_ignore_usb(bool on);         /* behave as on battery, for tests; until the next reboot */
 void app_send_status(void);
 const struct energy *app_energy(void);

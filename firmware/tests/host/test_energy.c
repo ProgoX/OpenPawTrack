@@ -24,20 +24,25 @@ int main(void)
 		CHECK(v[i] == 0);
 	}
 
-	/* 24 h on battery: 6 min GPS = 2.5 mAh, 36 s TX = 0.45 mAh, base 1.2 mAh */
+	/* 24 h on battery: 6 min GPS = 2.5 mAh, 36 s TX = 0.45 mAh, listening 0.86 mAh, base 1.2 mAh */
 	en_start(&e, 2 * h);
 	en_gps(&e, 180000, true);
 	en_gps(&e, 180000, false);
 	en_tx(&e, 36000);
 	en_values(&e, 26 * h, v);
-	CHECK(v[0] == 250 && v[1] == 45 && v[2] == 0 && v[3] == 0 && v[4] == 120);
+	CHECK(v[0] == 250 && v[1] == 45 && v[2] == 86 && v[3] == 0 && v[4] == 120);
 	CHECK(v[5] == 24 && v[6] == 1 && v[7] == 1);
+
+	/* 6 min search: GNSS +2.5 mAh, receiver +0.65 mAh */
+	en_search(&e, 360000);
+	en_values(&e, 26 * h, v);
+	CHECK(v[0] == 500 && v[2] == 151);
 
 	/* plugged in: the totals freeze */
 	en_stop(&e, 26 * h);
 	en_gps(&e, 180000, true);
 	en_values(&e, 90 * h, v);
-	CHECK(v[0] == 250 && v[4] == 120 && v[5] == 24 && v[6] == 1);
+	CHECK(v[0] == 500 && v[2] == 151 && v[4] == 120 && v[5] == 24 && v[6] == 1);
 
 	/* unplugged: restart */
 	en_start(&e, 90 * h);

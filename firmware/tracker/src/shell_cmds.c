@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* USB console commands: opt id | key | status | motion | rest | energy | usb | send | gps | interval | txpower | reboot */
+/* USB console commands: opt id | key | status | motion | rest | energy | usb | search | send | gps | interval | txpower | reboot */
 #include <stdlib.h>
 #include <string.h>
 #include <zephyr/shell/shell.h>
@@ -56,6 +56,9 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	if (temperature_c(&c)) {
 		shell_print(sh, "temp       %d C", (int)c);
 	}
+	if (app_search_left_s()) {
+		shell_print(sh, "SEARCH     %u s left", app_search_left_s());
+	}
 	shell_print(sh, "power      %s", app_energy()->on_battery ? "battery" : "USB");
 	shell_print(sh, "motion     %s, GNSS %s, %u REST frames",
 		    motion_active() ? "watching" : "not watching", gnss_sleep_state(), st->rests);
@@ -81,7 +84,21 @@ static int cmd_energy(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "GPS   %3u.%02u mAh (%u s, %u fixes, %u failed)", v[0] / 100, v[0] % 100,
 		    (uint32_t)(e->gps_ms / 1000), v[6], v[7]);
 	shell_print(sh, "TX    %3u.%02u mAh (%u ms)", v[1] / 100, v[1] % 100, (uint32_t)e->tx_ms);
+	shell_print(sh, "RX    %3u.%02u mAh (listening for commands)", v[2] / 100, v[2] % 100);
 	shell_print(sh, "base  %3u.%02u mAh (assumes %u uA)", v[4] / 100, v[4] % 100, EN_BASE_UA);
+	return 0;
+}
+
+static int cmd_search(const struct shell *sh, size_t argc, char **argv)
+{
+	char *end;
+	unsigned long v = strtoul(argv[1], &end, 10);
+
+	if (*end || v > 65535) {
+		shell_error(sh, "value must be 0..65535 (0 stops)");
+		return -EINVAL;
+	}
+	app_search(v);
 	return 0;
 }
 
@@ -197,6 +214,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(opt_cmds,
 	SHELL_CMD_ARG(key, NULL, "Set the 128-bit key: opt key <32 hex chars>", cmd_key, 2, 0),
 	SHELL_CMD(status, NULL, "Show status", cmd_status),
 	SHELL_CMD_ARG(energy, NULL, "Show the energy accounting; 'send' transmits it", cmd_energy, 1, 1),
+	SHELL_CMD_ARG(search, NULL, "Search mode for s seconds, 0 stops", cmd_search, 2, 0),
 	SHELL_CMD_ARG(usb, NULL, "auto | ignore: act as on battery, for testing", cmd_usb, 2, 0),
 	SHELL_CMD(motion, NULL, "Show the motion sensor", cmd_motion),
 	SHELL_CMD_ARG(rest, NULL, "Rest after s without motion, for testing (30..86400)", cmd_rest, 2, 0),

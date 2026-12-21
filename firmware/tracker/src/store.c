@@ -15,6 +15,8 @@ static bool have_key;
 static uint32_t seq_persisted;   /* value stored in flash */
 static bool have_seq;
 static uint32_t seq_next;
+static uint32_t dl_seq;          /* last accepted downlink */
+static bool have_dl;
 static struct opt_params params = {
 	.interval_s = 600,
 	.gps_timeout_s = 45,
@@ -27,6 +29,8 @@ static int set_cb(const char *name, size_t len, settings_read_cb read_cb, void *
 		have_key = read_cb(cb_arg, key, sizeof(key)) == sizeof(key);
 	} else if (!strcmp(name, "seq") && len == sizeof(seq_persisted)) {
 		have_seq = read_cb(cb_arg, &seq_persisted, sizeof(seq_persisted)) == sizeof(seq_persisted);
+	} else if (!strcmp(name, "dl") && len == sizeof(dl_seq)) {
+		have_dl = read_cb(cb_arg, &dl_seq, sizeof(dl_seq)) == sizeof(dl_seq);
 	} else if (!strcmp(name, "params") && len == sizeof(params)) {
 		read_cb(cb_arg, &params, sizeof(params));
 	}
@@ -74,9 +78,24 @@ int store_set_key(const uint8_t new_key[16])
 	memcpy(key, new_key, sizeof(key));
 	have_key = true;
 	seq_next = 0;   /* new key: counters restart (protocol.md §4.4) */
+	have_dl = false;
+	(void)settings_delete("opt/dl");
 	int err = settings_save_one("opt/key", key, sizeof(key));
 
 	return err ? err : persist_seq(0);
+}
+
+bool store_last_downlink(uint32_t *seq)
+{
+	*seq = dl_seq;
+	return have_dl;
+}
+
+int store_set_downlink(uint32_t seq)
+{
+	dl_seq = seq;
+	have_dl = true;
+	return settings_save_one("opt/dl", &dl_seq, sizeof(dl_seq));
 }
 
 uint32_t store_next_seq(void)

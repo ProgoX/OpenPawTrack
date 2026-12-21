@@ -3,4 +3,5 @@ test_nmea
 test_activity
 test_gps_policy
 test_energy
+test_cmd
 vectors.h

@@ -5,6 +5,8 @@
  * without motion: a short REST frame instead, no GPS. Motion ends the rest.
  * On USB power: no GPS, only a HEARTBEAT every 30 min. Every 6 h on battery, and
  * when plugged in, a STATUS frame reports the energy accounting.
+ * Commands from the server (radio.c) start the search mode: GNSS stays on and a
+ * position goes out every few seconds until the time is up.
  * Between cycles, USB (without a cable), the GNSS UART and the radio are off.
  * Without open sky, GPS attempts become shorter and rarer (gps_policy.h).
  */
@@ -12,6 +14,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include "app.h"
+#include "cmd.h"
 #include "gps_policy.h"
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
@@ -20,6 +23,8 @@ LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 #define FIRST_FIX_TIMEOUT 120   /* s, cold start */
 #define HEARTBEAT_S       1800
 #define STATUS_MS         (6 * 3600 * 1000)
+#define SEARCH_MIN_BATT_MV 3600
+#define SEARCH_NO_FIX_MS   30000   /* without a fix, only a sign of life */
 #define TEMP_MIN_C        0     /* no charging outside this range */
 #define TEMP_MAX_C        45
 
@@ -34,6 +39,18 @@ static volatile bool want_status;
 static bool on_usb;             /* the state the main loop acts on */
 static int64_t last_status_ms;
 static struct energy en;
+static struct {
+	volatile bool active;
+	int64_t end_ms;
+	uint8_t interval_s;
+} search;
+static volatile uint32_t search_request_s;   /* from the console */
+static volatile bool search_requested;
+static struct {
+	int64_t end_ms;
+	uint8_t pattern;
+	bool on;
+} led;
 static uint32_t rest_threshold_s = 600;
 static struct gps_policy gps;
 static struct app_status status = {.last_tx_err = 0};
@@ -66,6 +83,23 @@ void app_send_status(void)
 {
 	want_status = true;
 	k_sem_give(&wake);
+}
+
+void app_on_downlink(void)
+{
+	k_sem_give(&wake);
+}
+
+void app_search(uint32_t seconds)
+{
+	search_request_s = seconds;
+	search_requested = true;
+	k_sem_give(&wake);
+}
+
+uint32_t app_search_left_s(void)
+{
+	return search.active ? (uint32_t)MAX((search.end_ms - k_uptime_get()) / 1000, 0) : 0;
 }
 
 const struct energy *app_energy(void)
@@ -111,7 +145,8 @@ static void send(const uint8_t *plain, size_t n, uint32_t seq)
 
 static uint8_t base_state(void)
 {
-	return (motion_is_moving(rest_threshold_s) ? OPT_ST_MOVING : 0) |
+	return (search.active ? OPT_ST_SEARCH : 0) |
+	       (motion_is_moving(rest_threshold_s) ? OPT_ST_MOVING : 0) |
 	       (on_usb ? OPT_ST_CHARGING : 0) |
 	       (gnss_unix_time() ? OPT_ST_TIME_VALID : 0);
 }
@@ -147,6 +182,142 @@ static void send_status(void)
 	LOG_INF("STATUS seq %u, tx %d", seq, status.last_tx_err);
 }
 
+/* The green LED on command, to find the cat in the dark. */
+static void led_fn(struct k_timer *t)
+{
+	if (k_uptime_get() >= led.end_ms || led.pattern == 0) {
+		k_timer_stop(t);
+		led.on = false;
+	} else {
+		led.on = led.pattern == 3 || !led.on;
+	}
+	gpio_pin_set_dt(&led_green, led.on);
+}
+static K_TIMER_DEFINE(led_timer, led_fn, NULL);
+
+static void led_start(uint16_t seconds, uint8_t pattern)
+{
+	led.end_ms = k_uptime_get() + (int64_t)seconds * 1000;
+	led.pattern = pattern;
+	led.on = false;
+	k_timer_start(&led_timer, K_NO_WAIT, pattern == 2 ? K_MSEC(125) : K_MSEC(500));
+}
+
+static void search_set(uint32_t seconds, uint8_t interval_s)
+{
+	search.active = seconds > 0;
+	search.end_ms = k_uptime_get() + (int64_t)seconds * 1000;
+	search.interval_s = interval_s;
+	LOG_INF("search mode %s", search.active ? "on" : "off");
+}
+
+static void ack_command(uint32_t cmd_seq, uint8_t result)
+{
+	uint8_t plain[16];
+	size_t n = opt_build_cmd_ack(plain, base_state(), battery_mv(), cmd_seq, result);
+
+	k_msleep(500); /* the receiver must switch back from sending */
+	send(plain, n, store_next_seq());
+	LOG_INF("command %u: result %u, tx %d", cmd_seq, result, status.last_tx_err);
+}
+
+static void handle_downlinks(void)
+{
+	static uint8_t last_result;
+	struct radio_frame f;
+	uint8_t plain[OPT_MAX_FRAME_LEN];
+	uint32_t id, seq, last;
+	enum opt_dir dir;
+
+	while (radio_get(&f)) {
+		int n = opt_open(store_key(), f.data, f.len, &id, &seq, &dir, plain);
+
+		if (n < 1 || dir != OPT_DOWNLINK || id != store_device_id() || plain[0] != OPT_T_CMD) {
+			continue; /* not for this tracker */
+		}
+		bool have = store_last_downlink(&last);
+		enum cmd_seq what = cmd_check_seq(have, last, seq);
+
+		if (what == CMD_SEQ_REPEAT) {
+			ack_command(seq, last_result); /* our answer got lost */
+			continue;
+		}
+		struct cmd_action a;
+		bool battery_ok = on_usb || battery_mv() >= SEARCH_MIN_BATT_MV;
+
+		if (what == CMD_SEQ_OLD || !cmd_parse(&plain[1], (size_t)n - 1, battery_ok, &a)) {
+			LOG_WRN("command %u ignored", seq);
+			continue;
+		}
+		(void)store_set_downlink(seq);
+		last_result = a.result;
+		if (a.search_start) {
+			search_set(a.search_s, a.interval_s);
+		} else if (a.search_stop) {
+			search_set(0, 0);
+		}
+		if (a.led) {
+			led_start(a.led_s, a.led_pattern);
+		}
+		want_status = want_status || a.send_status;
+		ack_command(seq, a.result);
+	}
+	if (search_requested) {
+		search_requested = false;
+		search_set(search_request_s, 5);
+	}
+}
+
+static void send_search_position(const struct gnss_result *g, bool fresh)
+{
+	uint8_t plain[32];
+	struct opt_fix fix = g->fix;
+
+	if (!g->valid) {
+		fix = (struct opt_fix){.lat_e7 = OPT_LATLON_UNKNOWN, .lon_e7 = OPT_LATLON_UNKNOWN,
+				       .hacc_m = 255};
+	}
+	size_t n = opt_build_position(plain, base_state() | (fresh ? OPT_ST_FIX_NEW : 0), battery_mv(),
+				      motion_activity(), &fix, fresh ? g->sats : 0, fresh ? 0 : 255);
+
+	send(plain, n, store_next_seq());
+}
+
+static void run_search(void)
+{
+	struct gnss_result g = *gnss_last();
+	int64_t start = k_uptime_get(), next = start, fix_at = -1, sent_at = start;
+
+	gnss_power(true);
+	radio_listen(RADIO_CONTINUOUS);
+	while (search.active) {
+		handle_downlinks();
+		int64_t now = k_uptime_get();
+
+		if (now >= search.end_ms || (!usb_present() && battery_mv() < SEARCH_MIN_BATT_MV)) {
+			search_set(0, 0);
+			break;
+		}
+		if (gnss_track(&g, (uint32_t)CLAMP(next - now, 20, 300))) {
+			fix_at = k_uptime_get();
+		}
+		now = k_uptime_get();
+		if (now < next) {
+			continue;
+		}
+		bool fresh = fix_at >= 0 && now - fix_at < 3000;
+
+		if (fresh || now - sent_at >= SEARCH_NO_FIX_MS) {
+			send_search_position(&g, fresh);
+			sent_at = now;
+		}
+		next = MAX(next + search.interval_s * 1000, k_uptime_get() + 500);
+	}
+	radio_listen(RADIO_SAMPLING);
+	gnss_power(false);
+	en_search(&en, (uint32_t)(k_uptime_get() - start));
+}
+
 static void rest(void)
 {
 	uint8_t plain[32];
@@ -161,7 +332,8 @@ static void rest(void)
 	gnss_check_standby();
 }
 
-static void cycle(bool use_gps)
+/* Returns false if a command from the server interrupted it. */
+static bool cycle(bool use_gps)
 {
 	struct gnss_result g;
 	uint8_t plain[32];
@@ -178,6 +350,9 @@ static void cycle(bool use_gps)
 		ok = gnss_acquire(&g, ever ? store_params()->gps_timeout_s : FIRST_FIX_TIMEOUT);
 		gnss_power(false);
 		gpio_pin_set_dt(&led_blue, 0);
+		if (!ok && radio_waiting()) {
+			return false;
+		}
 		gp_result(&gps, ok);
 		en_gps(&en, (uint32_t)(k_uptime_get() - t0), ok);
 		if (ok) {
@@ -210,29 +385,31 @@ static void cycle(bool use_gps)
 	send(plain, n, seq);
 	LOG_INF("POSITION seq %u %s, tx %d", seq,
 		ok ? "with fix" : use_gps ? "without fix" : "GPS skipped", status.last_tx_err);
+	return true;
 }
 
-/* Returns true if the tracker was just unplugged. */
-static bool update_power(void)
+enum power_event { POWER_SAME, POWER_PLUGGED, POWER_UNPLUGGED };
+
+static enum power_event update_power(void)
 {
 	if (external_power() == on_usb) {
-		return false;
+		return POWER_SAME;
 	}
 	k_msleep(1000); /* let the plug settle */
 	if (external_power() == on_usb) {
-		return false;
+		return POWER_SAME;
 	}
 	on_usb = !on_usb;
 	LOG_INF("now on %s", on_usb ? "USB power" : "battery");
 	if (on_usb) {
 		en_stop(&en, k_uptime_get());
 		want_status = true; /* the totals of the run that just ended */
-		return false;
+		return POWER_PLUGGED;
 	}
 	en_start(&en, k_uptime_get());
 	last_status_ms = k_uptime_get();
 	gp_reset(&gps);
-	return true;
+	return POWER_UNPLUGGED;
 }
 
 int main(void)
@@ -252,6 +429,8 @@ int main(void)
 		en_start(&en, k_uptime_get());
 	}
 
+	int64_t due = 0; /* time of the next regular frame */
+
 	for (;;) {
 		if (!store_has_key()) {
 			LOG_WRN("no key: register device %08x in the web UI, then: opt key <hex>",
@@ -260,33 +439,48 @@ int main(void)
 			k_sem_take(&wake, K_SECONDS(30));
 			continue;
 		}
-		if (resting) {
-			gp_reset(&gps); /* it woke up or stays asleep: the next attempt counts as the first */
+		k_sem_reset(&wake); /* everything that gives it also leaves a flag that is checked below */
+		radio_listen(RADIO_SAMPLING);
+		handle_downlinks();
+		if (search.active) {
+			run_search();
+			due = 0; /* back to normal with a regular frame */
+			continue;
 		}
-		resting = false;
-		k_sem_reset(&wake); /* requests are kept in `force`, motion in the sensor state */
-		bool unplugged = update_power();
+		enum power_event power = update_power();
 
 		if (want_status || (!on_usb && k_uptime_get() - last_status_ms >= STATUS_MS)) {
 			want_status = false;
 			send_status();
 			k_msleep(3000); /* a pause before the next frame */
 		}
-		if (force || unplugged || (!on_usb && motion_is_moving(rest_threshold_s))) {
+		bool moving = motion_is_moving(rest_threshold_s);
+		bool woke_up = resting && moving;
+		int64_t now = k_uptime_get();
+
+		if (!force && power == POWER_SAME && !woke_up && now < due) {
+			k_sem_take(&wake, K_MSEC(due - now));
+			continue;
+		}
+		if (resting) {
+			gp_reset(&gps); /* it woke up or stays asleep: the next attempt counts as the first */
+		}
+		resting = false;
+		if (force || power == POWER_UNPLUGGED || (!on_usb && moving)) {
 			bool use_gps = gp_should_try(&gps) || force;
 
 			force = false;
-			cycle(use_gps);
+			if (!cycle(use_gps)) {
+				force = true; /* handle the command first, then start over */
+				continue;
+			}
 		} else if (on_usb) {
 			heartbeat();
 		} else {
 			rest();
 			resting = true;
-			if (motion_is_moving(rest_threshold_s)) {
-				continue; /* it moved while the REST frame was sent */
-			}
 		}
-		k_sem_take(&wake, K_SECONDS(on_usb ? HEARTBEAT_S : store_params()->interval_s));
+		due = k_uptime_get() + (int64_t)(on_usb ? HEARTBEAT_S : store_params()->interval_s) * 1000;
 	}
 	return 0;
 }

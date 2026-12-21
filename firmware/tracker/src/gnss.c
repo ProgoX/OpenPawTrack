@@ -25,11 +25,13 @@ LOG_MODULE_REGISTER(gnss, LOG_LEVEL_INF);
 static const struct device *const uart = DEVICE_DT_GET(DT_PHANDLE(USER_NODE, gnss_uart));
 static const struct gpio_dt_spec pwr = GPIO_DT_SPEC_GET(USER_NODE, gnss_power_gpios);
 
-K_MSGQ_DEFINE(nmea_q, LINE_MAX, 8, 1);
+K_MSGQ_DEFINE(nmea_q, LINE_MAX, 16, 1);
 
 static char rx_line[LINE_MAX];
 static size_t rx_len;
 static struct gnss_result last, attempt;
+static struct nmea_state track;
+static bool track_configured;
 static bool rail_on;
 static const char *sleep_state = "off";
 static uint32_t time_base_unix;
@@ -150,6 +152,8 @@ void gnss_power(bool on)
 		}
 		gnss_rail(true);
 		sleep_state = "awake";
+		track = (struct nmea_state){0};
+		track_configured = false;
 		listen(true);
 		if (motion_supply() == MOTION_ON_3V3_S) {
 			motion_resume();
@@ -188,6 +192,45 @@ const char *gnss_sleep_state(void)
 	return sleep_state;
 }
 
+#define CMD_SENTENCES "PCAS03,1,0,0,1,1,0,0,0,0,0,,,0,0"   /* GGA, GSV and RMC once per second */
+
+static void to_result(const struct nmea_state *st, struct gnss_result *r)
+{
+	uint32_t hacc = st->hdop_x10 / 2; /* ~ HDOP x 5 m */
+
+	r->fix.time = st->unix_time;
+	r->fix.lat_e7 = st->lat_e7;
+	r->fix.lon_e7 = st->lon_e7;
+	r->fix.hacc_m = hacc < 3 ? 3 : (hacc > 255 ? 255 : hacc);
+	r->sats = st->sats;
+	r->valid = true;
+}
+
+bool gnss_track(struct gnss_result *res, uint32_t wait_ms)
+{
+	char line[LINE_MAX];
+
+	if (k_msgq_get(&nmea_q, line, K_MSEC(wait_ms)) != 0) {
+		return false;
+	}
+	if (!track_configured) {
+		command(CMD_SENTENCES);
+		track_configured = true;
+	}
+	if (!nmea_feed(&track, line) || strncmp(line + 3, "RMC", 3) != 0 || !track.rmc_valid) {
+		return false;
+	}
+	time_base_unix = track.unix_time;
+	time_base_uptime_ms = k_uptime_get();
+	if (track.quality == 0) {
+		return false;
+	}
+	*res = (struct gnss_result){.strong = nmea_strong_sats(&track)};
+	to_result(&track, res);
+	last = *res;
+	return true;
+}
+
 bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s)
 {
 	struct nmea_state st = {0};
@@ -199,13 +242,12 @@ bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s)
 	struct gnss_result best = {.valid = false};
 	uint16_t best_hdop = 0xffff;
 
-	while (k_uptime_get() < deadline) {
+	while (k_uptime_get() < deadline && !radio_waiting()) { /* a command goes first */
 		if (k_msgq_get(&nmea_q, line, K_MSEC(500)) != 0) {
 			continue;
 		}
 		if (!configured) {
-			/* the module is up: send GGA, GSV and RMC once per second, nothing else */
-			command("PCAS03,1,0,0,1,1,0,0,0,0,0,,,0,0");
+			command(CMD_SENTENCES); /* the module is up */
 			configured = true;
 		}
 		if (!nmea_feed(&st, line) || strncmp(line + 3, "RMC", 3) != 0) {
@@ -226,15 +268,8 @@ bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s)
 		}
 		if (st.hdop_x10 < best_hdop) {
 			best_hdop = st.hdop_x10;
-			uint32_t hacc = st.hdop_x10 / 2; /* ~ HDOP x 5 m */
-
-			best.fix.time = st.unix_time;
-			best.fix.lat_e7 = st.lat_e7;
-			best.fix.lon_e7 = st.lon_e7;
-			best.fix.hacc_m = hacc < 3 ? 3 : (hacc > 255 ? 255 : hacc);
-			best.sats = st.sats;
+			to_result(&st, &best);
 			best.ttff_s = (uint8_t)MIN((first_fix_at - start) / 1000, 254);
-			best.valid = true;
 		}
 		/* good enough, or give the receiver 5 s to settle after the first fix */
 		if (best_hdop <= 20 || k_uptime_get() - first_fix_at >= 5000) {

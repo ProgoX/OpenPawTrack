@@ -13,7 +13,7 @@ minutes without motion a short `REST` frame replaces the GPS fix until the cat
 moves again. Without open sky, GPS attempts become shorter and rarer. On
 USB power there is no GPS, only a `HEARTBEAT` every 30 minutes. Key,
 frame counter and parameters are kept in flash. A USB console provides `opt id |
-key | status | motion | rest | energy | usb | gps | send | interval | gpstimeout |
+key | status | motion | rest | energy | usb | search | gps | send | interval | gpstimeout |
 txpower | reboot`. `opt usb ignore` acts as on battery, for tests at the desk.
 
 | File | Job |
@@ -21,7 +21,8 @@ txpower | reboot`. `opt usb ignore` acts as on battery, for tests at the desk.
 | `src/proto.c`, `src/aes128.c` | frame codec + AES-128-CCM (no Zephyr dependency) |
 | `src/nmea.c` | NMEA RMC/GGA parser (no Zephyr dependency) |
 | `src/gnss.c` | GNSS power and UART, fix acquisition |
-| `src/radio.c` | SX1262 transmit, 9 % duty-cycle guard |
+| `src/radio.c` | SX1262 transmit, 9 % duty-cycle guard, listening for commands |
+| `src/cmd.c` | commands from the server (no Zephyr dependency) |
 | `src/store.c` | key, counter, parameters (Zephyr settings/NVS) |
 | `src/motion.c` | accelerometer (LIS3DH) interrupt |
 | `src/activity.c` | activity counter and rest detection (no Zephyr dependency) |

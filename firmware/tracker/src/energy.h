@@ -11,6 +11,9 @@
 
 #define EN_GPS_UA  25000   /* L76K while acquiring (RAK12501 datasheet) */
 #define EN_TX_UA   45000   /* SX1262 at 14 dBm (architecture.md §2.3) */
+#define EN_RX_UA    6500   /* SX1262 receiving, including the TCXO */
+#define EN_SAMPLE_MS  50   /* listening for commands: this long ... */
+#define EN_PERIOD_MS 9050  /* ... in every period (radio.c) */
 #define EN_BASE_UA    50   /* sleep, sensor and MCU: assumption, not measured yet */
 
 struct energy {
@@ -19,6 +22,7 @@ struct energy {
 	uint64_t battery_ms;   /* length of the finished run */
 	uint64_t gps_ms;
 	uint64_t tx_ms;
+	uint64_t rx_ms;        /* continuous reception in search mode */
 	uint32_t fix_ok;
 	uint32_t fix_fail;
 };
@@ -32,6 +36,7 @@ void en_stop(struct energy *e, int64_t now_ms);
 /* These count only on battery. */
 void en_gps(struct energy *e, uint32_t ms, bool fix);
 void en_tx(struct energy *e, uint32_t ms);
+void en_search(struct energy *e, uint32_t ms);   /* GNSS and receiver both on */
 
 uint64_t en_battery_ms(const struct energy *e, int64_t now_ms);
 

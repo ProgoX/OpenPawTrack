@@ -37,6 +37,14 @@ void en_tx(struct energy *e, uint32_t ms)
 	}
 }
 
+void en_search(struct energy *e, uint32_t ms)
+{
+	if (e->on_battery) {
+		e->gps_ms += ms;
+		e->rx_ms += ms;
+	}
+}
+
 uint64_t en_battery_ms(const struct energy *e, int64_t now_ms)
 {
 	return e->on_battery ? (uint64_t)(now_ms - e->since_ms) : e->battery_ms;
@@ -53,8 +61,8 @@ void en_values(const struct energy *e, int64_t now_ms, uint16_t vals[8])
 
 	vals[0] = en_centi_mah(e->gps_ms, EN_GPS_UA);
 	vals[1] = en_centi_mah(e->tx_ms, EN_TX_UA);
-	vals[2] = 0; /* RX: from M3 */
-	vals[3] = 0; /* BLE: from M3 */
+	vals[2] = en_centi_mah(e->rx_ms + ms * EN_SAMPLE_MS / EN_PERIOD_MS, EN_RX_UA);
+	vals[3] = 0; /* BLE is not used yet */
 	vals[4] = en_centi_mah(ms, EN_BASE_UA);
 	vals[5] = sat16(ms / 3600000u);
 	vals[6] = sat16(e->fix_ok);

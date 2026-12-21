@@ -2,12 +2,13 @@
 SRC := ../../tracker/src
 CFLAGS := -std=c11 -O1 -Wall -Wextra -Werror -I$(SRC) -I.
 
-test: test_proto test_nmea test_activity test_gps_policy test_energy
+test: test_proto test_nmea test_activity test_gps_policy test_energy test_cmd
 	./test_proto
 	./test_nmea
 	./test_activity
 	./test_gps_policy
 	./test_energy
+	./test_cmd
 
 vectors.h: ../../../docs/test-vectors.json gen_vectors_h.py
 	python3 gen_vectors_h.py $@
@@ -27,6 +28,9 @@ test_gps_policy: test_gps_policy.c $(SRC)/gps_policy.c $(SRC)/gps_policy.h
 test_energy: test_energy.c $(SRC)/energy.c $(SRC)/energy.h
 	$(CC) $(CFLAGS) -fsanitize=address,undefined -o $@ test_energy.c $(SRC)/energy.c
 
+test_cmd: test_cmd.c vectors.h $(SRC)/cmd.c $(SRC)/cmd.h $(SRC)/proto.c $(SRC)/aes128.c
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -o $@ test_cmd.c $(SRC)/cmd.c $(SRC)/proto.c $(SRC)/aes128.c
+
 clean:
-	rm -f test_proto test_nmea test_activity test_gps_policy test_energy vectors.h
+	rm -f test_cmd test_proto test_nmea test_activity test_gps_policy test_energy vectors.h
 .PHONY: test clean
