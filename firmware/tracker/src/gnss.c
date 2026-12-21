@@ -5,6 +5,7 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/pm/device.h>
 #include "app.h"
 #include "nmea.h"
 
@@ -48,6 +49,18 @@ static void uart_cb(const struct device *dev, void *user_data)
 	}
 }
 
+/* Suspended, the UART draws no current and its pins are disconnected, so they
+ * cannot feed the unpowered GNSS module.
+ */
+static void uart_active(bool on)
+{
+	int err = pm_device_action_run(uart, on ? PM_DEVICE_ACTION_RESUME : PM_DEVICE_ACTION_SUSPEND);
+
+	if (err && err != -EALREADY) {
+		LOG_ERR("GNSS UART %s failed: %d", on ? "resume" : "suspend", err);
+	}
+}
+
 int gnss_init(void)
 {
 	if (!device_is_ready(uart) || !gpio_is_ready_dt(&pwr)) {
@@ -56,17 +69,21 @@ int gnss_init(void)
 	}
 	gpio_pin_configure_dt(&pwr, GPIO_OUTPUT_INACTIVE);
 	uart_irq_callback_user_data_set(uart, uart_cb, NULL);
+	uart_active(false);
 	return 0;
 }
 
 void gnss_power(bool on)
 {
-	gpio_pin_set_dt(&pwr, on);
 	if (on) {
+		gpio_pin_set_dt(&pwr, 1);
+		uart_active(true);
 		k_msgq_purge(&nmea_q);
 		uart_irq_rx_enable(uart);
 	} else {
 		uart_irq_rx_disable(uart);
+		uart_active(false);
+		gpio_pin_set_dt(&pwr, 0);
 	}
 }
 

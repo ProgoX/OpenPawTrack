@@ -8,7 +8,7 @@
 #include "proto.h"
 
 #define FW_MAJOR 0
-#define FW_MINOR 1
+#define FW_MINOR 3
 
 /* gnss.c */
 struct gnss_result {
@@ -47,6 +47,9 @@ uint32_t store_device_id(void);
 /* battery.c */
 int battery_init(void);
 int battery_mv(void);
+
+/* usb_power.c */
+void usb_power_init(void);         /* USB only while a cable is plugged in */
 
 /* main.c */
 void app_trigger_send(void);

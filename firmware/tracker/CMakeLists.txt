@@ -13,4 +13,5 @@ target_sources(app PRIVATE
   src/store.c
   src/battery.c
   src/shell_cmds.c
+  src/usb_power.c
 )
