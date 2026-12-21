@@ -51,7 +51,17 @@ int main(void)
 	CHECK(!nmea_feed(&st, "$GNRMC,130005.000,A,4808.2292,N,01134.5674,E,0.00,0.00,041226,,,A*00\r\n"),
 	      "bad checksum accepted");
 	CHECK(!nmea_feed(&st, "garbage"), "garbage accepted");
-	CHECK(!nmea_feed(&st, sentence("GPGSV,3,1,11,01,02,03,04")), "GSV should be ignored");
+
+	/* satellites in view: 2 + 1 strong GPS, 1 strong BeiDou */
+	CHECK(!st.gsv_seen && nmea_strong_sats(&st) == 0, "no GSV yet");
+	nmea_feed(&st, sentence("GPGSV,2,1,05,01,40,083,46,02,17,308,24,12,07,344,,14,22,228,25"));
+	CHECK(!st.gsv_seen, "group not complete");
+	nmea_feed(&st, sentence("GPGSV,2,2,05,20,10,010,30,1")); /* with the signal ID of NMEA 4.1 */
+	CHECK(st.gsv_seen && nmea_strong_sats(&st) == 3, "GPS strong %u", nmea_strong_sats(&st));
+	nmea_feed(&st, sentence("BDGSV,1,1,04,01,40,083,33,02,17,308,,12,07,344,12,14,22,228,,0"));
+	CHECK(nmea_strong_sats(&st) == 4, "GPS + BeiDou strong %u", nmea_strong_sats(&st));
+	nmea_feed(&st, sentence("GPGSV,1,1,00"));
+	CHECK(nmea_strong_sats(&st) == 1, "GPS lost, strong %u", nmea_strong_sats(&st));
 	CHECK(nmea_days_from_civil(2000, 3, 1) == 11017, "civil");
 
 	printf("%s (%d failures)\n", fails ? "FAILED" : "all NMEA tests passed", fails);

@@ -10,8 +10,8 @@
 Every 10 minutes while the cat moves: GPS fix (RAK12501 / Quectel L76K) →
 encrypted `POSITION` frame (AES-128-CCM) → LoRa 869.525 MHz SF9. After 10
 minutes without motion a short `REST` frame replaces the GPS fix until the cat
-moves again. Key, frame counter and parameters are kept in flash. A USB console
-provides `opt id | key | status | motion | rest | gps | send | interval |
+moves again. Without open sky, GPS attempts become shorter and rarer. Key,
+frame counter and parameters are kept in flash. A USB console provides `opt id | key | status | motion | rest | gps | send | interval |
 gpstimeout | txpower | reboot`.
 
 | File | Job |
@@ -23,6 +23,7 @@ gpstimeout | txpower | reboot`.
 | `src/store.c` | key, counter, parameters (Zephyr settings/NVS) |
 | `src/motion.c` | accelerometer (LIS3DH) interrupt |
 | `src/activity.c` | activity counter and rest detection (no Zephyr dependency) |
+| `src/gps_policy.c` | when to use GPS and when to give up (no Zephyr dependency) |
 | `src/usb_power.c` | USB only while a cable is plugged in |
 | `src/battery.c` | battery voltage (AIN3) |
 | `src/shell_cmds.c` | console commands |

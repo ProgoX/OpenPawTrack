@@ -4,12 +4,13 @@
  * every interval: GPS fix -> encrypted POSITION frame -> LoRa. After 10 min
  * without motion: a short REST frame instead, no GPS. Motion ends the rest.
  * Between cycles, USB (without a cable), the GNSS UART and the radio are off.
- * Adaptive GPS follows.
+ * Without open sky, GPS attempts become shorter and rarer (gps_policy.h).
  */
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include "app.h"
+#include "gps_policy.h"
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
@@ -23,6 +24,7 @@ static K_SEM_DEFINE(wake, 0, 1);
 static volatile bool force;     /* a cycle was requested on the console */
 static volatile bool resting;
 static uint32_t rest_threshold_s = 600;
+static struct gps_policy gps;
 static struct app_status status = {.last_tx_err = 0};
 
 void app_trigger_send(void)
@@ -82,25 +84,34 @@ static void rest(void)
 	gnss_check_standby();
 }
 
-static void cycle(void)
+static void cycle(bool use_gps)
 {
 	struct gnss_result g;
 	uint8_t plain[32];
 	uint8_t state = motion_is_moving(rest_threshold_s) ? OPT_ST_MOVING : 0;
 	bool ever = gnss_last()->valid;
 
-	gpio_pin_set_dt(&led_blue, 1);
-	gnss_power(true);
-	bool ok = gnss_acquire(&g, ever ? store_params()->gps_timeout_s : FIRST_FIX_TIMEOUT);
+	bool ok = false;
 
-	gnss_power(false);
-	gpio_pin_set_dt(&led_blue, 0);
+	if (use_gps) {
+		gpio_pin_set_dt(&led_blue, 1);
+		gnss_power(true);
+		ok = gnss_acquire(&g, ever ? store_params()->gps_timeout_s : FIRST_FIX_TIMEOUT);
+		gnss_power(false);
+		gpio_pin_set_dt(&led_blue, 0);
+		gp_result(&gps, ok);
+		if (ok) {
+			status.fix_ok++;
+		} else {
+			status.fix_fail++;
+		}
+	} else {
+		status.fix_skip++;
+	}
 
 	if (ok) {
-		status.fix_ok++;
 		state |= OPT_ST_FIX_NEW;
 	} else {
-		status.fix_fail++;
 		g = *gnss_last();   /* last known fix, or "unknown" */
 		if (!g.valid) {
 			g.fix = (struct opt_fix){.time = 0, .lat_e7 = OPT_LATLON_UNKNOWN,
@@ -117,7 +128,8 @@ static void cycle(void)
 	uint32_t seq = store_next_seq();
 
 	send(plain, n, seq);
-	LOG_INF("POSITION seq %u %s, tx %d", seq, ok ? "with fix" : "without fix", status.last_tx_err);
+	LOG_INF("POSITION seq %u %s, tx %d", seq,
+		ok ? "with fix" : use_gps ? "without fix" : "GPS skipped", status.last_tx_err);
 }
 
 int main(void)
@@ -140,11 +152,16 @@ int main(void)
 			k_sem_take(&wake, K_SECONDS(30));
 			continue;
 		}
+		if (resting) {
+			gp_reset(&gps); /* it woke up or stays asleep: the next attempt counts as the first */
+		}
 		resting = false;
 		k_sem_reset(&wake); /* requests are kept in `force`, motion in the sensor state */
 		if (force || motion_is_moving(rest_threshold_s)) {
+			bool use_gps = gp_should_try(&gps) || force;
+
 			force = false;
-			cycle();
+			cycle(use_gps);
 		} else {
 			rest();
 			resting = true;

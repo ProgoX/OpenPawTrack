@@ -1,4 +1,5 @@
 test_proto
 test_nmea
 test_activity
+test_gps_policy
 vectors.h

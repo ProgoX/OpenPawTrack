@@ -71,14 +71,20 @@ This document describes how the components behave. The radio format is in
 Indoors, a GPS attempt nearly always ends in a timeout, and timeouts are the
 largest energy cost.
 
-| Consecutive failures f | Behaviour |
-|---|---|
-| 0 | attempt every cycle, timeout `GPS_TIMEOUT_S` (45 s) |
-| 1–2 | attempt every cycle, timeout 20 s |
-| ≥ 3 ("probably indoors") | attempt every 3rd cycle, timeout 20 s; other cycles send `POSITION` without `FIX_NEW` |
+Two rules shorten and thin out the attempts:
 
-The counter resets on a successful fix, and on waking from RESTING (the cat
-may have gone outside).
+- **Give up early.** After 20 s the tracker looks at the satellite signals
+  (GSV). With fewer than 3 satellites of at least 25 dB-Hz there is no open sky,
+  and the attempt ends. Otherwise it may use the full `GPS_TIMEOUT_S` (45 s;
+  120 s until the first fix after boot).
+- **Try less often.** After 3 consecutive failures ("probably indoors") only
+  every 3rd cycle uses GPS; the others send `POSITION` without `FIX_NEW`. The
+  counter resets on a successful fix, and on waking from RESTING (the cat may
+  have gone outside).
+
+A plain 20 s timeout after failures would not work: the L76K needs about 30 s
+for a fix after its supply was off, so a cat that leaves the house would stay
+"indoors" until its next rest.
 
 To be investigated in M2: keeping the GNSS backup supply (V_BCKP) on for warm
 starts, the validity of ephemeris after long rests, and L76K standby versus

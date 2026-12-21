@@ -94,9 +94,48 @@ int32_t nmea_days_from_civil(int y, unsigned m, unsigned d)
 	return era * 146097 + (int32_t)doe - 719468;
 }
 
+/* 1 number of sentences, 2 this one, 3 satellites in view, then PRN, elevation, azimuth, SNR each */
+static void feed_gsv(struct nmea_state *st, char talker, char **f, int n)
+{
+	int total = num(f[1], (int)strlen(f[1])), msg = num(f[2], (int)strlen(f[2]));
+	int slot = -1;
+
+	for (int i = 0; i < NMEA_TALKERS && slot < 0; i++) {
+		if (st->gsv[i].talker == talker || !st->gsv[i].talker) {
+			slot = i;
+		}
+	}
+	if (slot < 0 || total < 1 || msg < 1 || msg > total) {
+		return;
+	}
+	st->gsv[slot].talker = talker;
+	if (msg == 1) {
+		st->gsv[slot].count = 0;
+	}
+	for (int i = 7; i < n && i <= 19; i += 4) {
+		if (f[i][0] && num(f[i], (int)strlen(f[i])) >= NMEA_STRONG_SNR) {
+			st->gsv[slot].count++;
+		}
+	}
+	if (msg == total) {
+		st->gsv[slot].strong = st->gsv[slot].count;
+		st->gsv_seen = true;
+	}
+}
+
+uint8_t nmea_strong_sats(const struct nmea_state *st)
+{
+	unsigned sum = 0;
+
+	for (int i = 0; i < NMEA_TALKERS; i++) {
+		sum += st->gsv[i].strong;
+	}
+	return sum > 255 ? 255 : (uint8_t)sum;
+}
+
 bool nmea_feed(struct nmea_state *st, const char *line)
 {
-	char buf[100], *f[20];
+	char buf[100], *f[24];
 	size_t len = strlen(line);
 
 	while (len && (line[len - 1] == '\r' || line[len - 1] == '\n')) {
@@ -117,7 +156,7 @@ bool nmea_feed(struct nmea_state *st, const char *line)
 	}
 	memcpy(buf, line + 1, len - 4);
 	buf[len - 4] = 0;
-	int n = split(buf, f, 20);
+	int n = split(buf, f, 24);
 
 	if (strlen(f[0]) != 5) {
 		return false;
@@ -160,6 +199,11 @@ bool nmea_feed(struct nmea_state *st, const char *line)
 		int fp = dot && dot[1] >= '0' && dot[1] <= '9' ? dot[1] - '0' : 0;
 
 		st->hdop_x10 = ip < 0 ? 999 : (uint16_t)(ip * 10 + fp);
+		return true;
+	}
+	if (!strcmp(type, "GSV") && n >= 4) {
+		st->sentences++;
+		feed_gsv(st, f[0][1], f, n);
 		return true;
 	}
 	return false;

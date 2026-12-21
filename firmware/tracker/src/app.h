@@ -8,13 +8,15 @@
 #include "proto.h"
 
 #define FW_MAJOR 0
-#define FW_MINOR 4
+#define FW_MINOR 5
 
 /* gnss.c */
 struct gnss_result {
 	struct opt_fix fix;
 	uint8_t sats;
 	uint8_t ttff_s;   /* 255 = timeout */
+	uint8_t strong;   /* satellites with a good signal at the end */
+	uint8_t took_s;   /* length of the attempt */
 	bool valid;
 };
 int gnss_init(void);
@@ -23,7 +25,8 @@ void gnss_rail(bool on);          /* 3V3_S, shared by all sensor slots */
 void gnss_check_standby(void);     /* call now and then while resting */
 const char *gnss_sleep_state(void);
 bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s);
-const struct gnss_result *gnss_last(void);
+const struct gnss_result *gnss_last(void);      /* last fix */
+const struct gnss_result *gnss_attempt(void);   /* last attempt, with or without a fix */
 uint32_t gnss_unix_time(void);    /* 0 if never synced */
 
 /* radio.c */
@@ -78,6 +81,7 @@ struct app_status {
 	uint32_t rests;
 	uint32_t fix_ok;
 	uint32_t fix_fail;
+	uint32_t fix_skip;       /* cycles without a GPS attempt, probably indoors */
 	int last_tx_err;
 	int64_t last_tx_uptime_ms;
 };

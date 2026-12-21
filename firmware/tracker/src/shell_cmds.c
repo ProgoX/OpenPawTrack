@@ -48,8 +48,8 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 		    p->tx_power_dbm);
 	shell_print(sh, "uplinks    %u (last error %d), airtime last hour %u ms", st->uplinks, st->last_tx_err,
 		    radio_airtime_last_hour_ms());
-	shell_print(sh, "GPS        %u fixes, %u timeouts, last fix %s", st->fix_ok, st->fix_fail,
-		    g->valid ? "yes" : "none");
+	shell_print(sh, "GPS        %u fixes, %u failed, %u skipped, last fix %s", st->fix_ok, st->fix_fail,
+		    st->fix_skip, g->valid ? "yes" : "none");
 	shell_print(sh, "UTC        %u", gnss_unix_time());
 	shell_print(sh, "motion     %s, GNSS %s, %u REST frames",
 		    motion_active() ? "watching" : "not watching", gnss_sleep_state(), st->rests);
@@ -71,8 +71,13 @@ static int cmd_motion(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_gps(const struct shell *sh, size_t argc, char **argv)
 {
-	const struct gnss_result *g = gnss_last();
+	const struct gnss_result *g = gnss_attempt();
 
+	if (g->took_s) {
+		shell_print(sh, "last attempt: %s after %u s, %u strong satellites", g->valid ? "fix" : "no fix",
+			    g->took_s, g->strong);
+	}
+	g = gnss_last();
 	if (!g->valid) {
 		shell_print(sh, "no fix yet");
 		return 0;

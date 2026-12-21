@@ -14,6 +14,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
 #include "app.h"
+#include "gps_policy.h"
 #include "nmea.h"
 
 LOG_MODULE_REGISTER(gnss, LOG_LEVEL_INF);
@@ -28,7 +29,7 @@ K_MSGQ_DEFINE(nmea_q, LINE_MAX, 8, 1);
 
 static char rx_line[LINE_MAX];
 static size_t rx_len;
-static struct gnss_result last;
+static struct gnss_result last, attempt;
 static bool rail_on;
 static const char *sleep_state = "off";
 static uint32_t time_base_unix;
@@ -97,15 +98,20 @@ static bool silent(void)
 	return k_msgq_get(&nmea_q, line, K_MSEC(2500)) != 0;
 }
 
+static void command(const char *body)
+{
+	char cmd[64];
+	size_t n = nmea_build(cmd, sizeof(cmd), body);
+
+	for (size_t i = 0; i < n; i++) {
+		uart_poll_out(uart, cmd[i]);
+	}
+}
+
 static bool enter_standby(void)
 {
-	char cmd[32];
-	size_t n = nmea_build(cmd, sizeof(cmd), "PCAS12,65535");
-
-	for (int attempt = 0; attempt < 2; attempt++) {
-		for (size_t i = 0; i < n; i++) {
-			uart_poll_out(uart, cmd[i]);
-		}
+	for (int i = 0; i < 2; i++) {
+		command("PCAS12,65535");
 		k_msleep(1500); /* let the sentences of the current second pass */
 		if (silent()) {
 			return true;
@@ -189,12 +195,18 @@ bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s)
 	int64_t start = k_uptime_get();
 	int64_t deadline = start + (int64_t)timeout_s * 1000;
 	int64_t first_fix_at = 0;
+	bool configured = false;
 	struct gnss_result best = {.valid = false};
 	uint16_t best_hdop = 0xffff;
 
 	while (k_uptime_get() < deadline) {
 		if (k_msgq_get(&nmea_q, line, K_MSEC(500)) != 0) {
 			continue;
+		}
+		if (!configured) {
+			/* the module is up: send GGA, GSV and RMC once per second, nothing else */
+			command("PCAS03,1,0,0,1,1,0,0,0,0,0,,,0,0");
+			configured = true;
 		}
 		if (!nmea_feed(&st, line) || strncmp(line + 3, "RMC", 3) != 0) {
 			continue; /* evaluate once per second, after RMC (GGA comes first on L76K) */
@@ -204,6 +216,9 @@ bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s)
 			time_base_uptime_ms = k_uptime_get();
 		}
 		if (!st.rmc_valid || st.quality == 0) {
+			if (gp_give_up((k_uptime_get() - start) / 1000, st.gsv_seen, nmea_strong_sats(&st))) {
+				break;
+			}
 			continue;
 		}
 		if (!first_fix_at) {
@@ -226,16 +241,24 @@ bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s)
 			break;
 		}
 	}
+	best.strong = nmea_strong_sats(&st);
+	best.took_s = (uint8_t)MIN((k_uptime_get() - start) / 1000, 255);
+	if (!best.valid) {
+		best.ttff_s = 255;
+	}
+	attempt = best;
 	if (best.valid) {
 		last = best;
 		*res = best;
-		LOG_INF("fix %d.%07d %d.%07d hdop %u.%u sats %u ttff %u s",
+		LOG_INF("fix %d.%07d %d.%07d hdop %u.%u sats %u ttff %u s, %u strong",
 			best.fix.lat_e7 / 10000000, abs(best.fix.lat_e7 % 10000000),
 			best.fix.lon_e7 / 10000000, abs(best.fix.lon_e7 % 10000000),
-			best_hdop / 10, best_hdop % 10, best.sats, best.ttff_s);
+			best_hdop / 10, best_hdop % 10, best.sats, best.ttff_s,
+			best.strong);
 		return true;
 	}
-	LOG_WRN("no fix within %u s (%u NMEA sentences)", timeout_s, st.sentences);
+	LOG_WRN("no fix after %u of %u s, %u strong satellites%s", best.took_s, timeout_s, best.strong,
+		st.gsv_seen ? "" : " (no GSV)");
 	res->valid = false;
 	res->ttff_s = 255;
 	return false;
@@ -244,6 +267,11 @@ bool gnss_acquire(struct gnss_result *res, uint32_t timeout_s)
 const struct gnss_result *gnss_last(void)
 {
 	return &last;
+}
+
+const struct gnss_result *gnss_attempt(void)
+{
+	return &attempt;
 }
 
 uint32_t gnss_unix_time(void)
