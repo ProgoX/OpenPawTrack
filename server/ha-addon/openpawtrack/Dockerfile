@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-ARG BUILD_FROM=python:3.12-alpine
-FROM ${BUILD_FROM}
+FROM python:3.12-alpine
 
 ARG OPT_REF=main
 RUN apk add --no-cache git \
