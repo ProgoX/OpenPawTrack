@@ -7,11 +7,16 @@ import json
 import logging
 import re
 from dataclasses import asdict
+from datetime import datetime, timezone
 
 from .config import MqttConfig
 from .core import AnimalState, DeviceState, fmt_id
 
 log = logging.getLogger(__name__)
+
+
+def iso(t: int | None) -> str | None:
+    return datetime.fromtimestamp(t, timezone.utc).isoformat() if t else None
 
 
 def slug(name: str) -> str:
@@ -90,16 +95,28 @@ class Publisher:
         self._pub(f"{dp}/sensor/openpawtrack_{s}_last_fix/config", {
             "name": "Last fix", "unique_id": f"openpawtrack_{s}_last_fix", "device_class": "timestamp",
             "state_topic": state_t, "value_template": "{{ value_json.last_fix }}", "device": dev, **avail})
+        self._pub(f"{dp}/sensor/openpawtrack_{s}_last_motion/config", {
+            "name": "Last motion", "unique_id": f"openpawtrack_{s}_last_motion", "device_class": "timestamp",
+            "state_topic": state_t, "value_template": "{{ value_json.last_motion }}",
+            "icon": "mdi:motion-sensor", "device": dev, **avail})
+        self._pub(f"{dp}/sensor/openpawtrack_{s}_mode/config", {
+            "name": "Mode", "unique_id": f"openpawtrack_{s}_mode", "device_class": "enum",
+            "options": ["active", "resting", "charging"], "state_topic": state_t,
+            "value_template": "{{ value_json.mode }}", "icon": "mdi:cat", "device": dev, **avail})
+        self._pub(f"{dp}/sensor/openpawtrack_{s}_active_today/config", {
+            "name": "Active today", "unique_id": f"openpawtrack_{s}_active_today", "device_class": "duration",
+            "unit_of_measurement": "min", "state_class": "total_increasing", "state_topic": state_t,
+            "value_template": "{{ value_json.active_today_min }}", "icon": "mdi:run", "device": dev, **avail})
         self._announced.add(key)
 
     def publish_animal(self, a: AnimalState) -> None:
         self._announce_animal(a)
-        from datetime import datetime, timezone
         payload = {
             "latitude": a.lat, "longitude": a.lon, "gps_accuracy": a.hacc_m,
             "active_device": fmt_id(a.active_device) if a.active_device is not None else None,
             "conflict": a.conflict, "stale": a.stale, "home": a.home,
-            "last_fix": datetime.fromtimestamp(a.fix_time, timezone.utc).isoformat() if a.fix_time else None,
+            "last_fix": iso(a.fix_time), "last_motion": iso(a.still_since), "mode": a.mode,
+            "active_today_min": round(a.active_today_s / 60),
         }
         if a.lat is None:  # HA needs coordinates; leave the old position in place
             payload = {k: v for k, v in payload.items() if k not in ("latitude", "longitude", "gps_accuracy")}
@@ -120,11 +137,17 @@ class Publisher:
             ("temperature", "Temperature", "temperature", "°C", "{{ value_json.temp_c }}", "measurement"),
             ("rssi", "Signal strength", "signal_strength", "dBm", "{{ value_json.rssi }}", "measurement"),
             ("last_seen", "Last seen", "timestamp", None, "{{ value_json.last_seen }}", None),
+            ("sats", "GPS satellites", None, "satellites", "{{ value_json.sats }}", "measurement"),
+            ("ttff", "GPS time to fix", "duration", "s", "{{ value_json.ttff_s }}", "measurement"),
+            ("firmware", "Firmware", None, None, "{{ value_json.fw }}", None),
+            ("energy_total", "Consumption since charging", None, "mAh", "{{ value_json.e_total }}", None),
+            ("energy_gps", "Consumption GPS", None, "mAh", "{{ value_json.e_gps }}", None),
+            ("battery_h", "Time on battery", "duration", "h", "{{ value_json.battery_h }}", None),
         ]
         for sid, name, dclass, unit, tpl, sclass in sensors:
             cfg = {"name": name, "unique_id": f"openpawtrack_{did}_{sid}", "state_topic": state_t,
                    "value_template": tpl, "device_class": dclass, "device": dev,
-                   "entity_category": "diagnostic" if sid in ("rssi", "voltage") else None, **avail}
+                   "entity_category": "diagnostic" if sid not in ("battery", "temperature", "last_seen") else None, **avail}
             if unit:
                 cfg["unit_of_measurement"] = unit
             if sclass:
@@ -138,9 +161,7 @@ class Publisher:
 
     def publish_device(self, d: DeviceState) -> None:
         self._announce_device(d)
-        from datetime import datetime, timezone
         payload = asdict(d)
         payload["device_id"] = fmt_id(d.device_id)
-        payload["last_seen"] = (datetime.fromtimestamp(d.last_seen_at, timezone.utc).isoformat()
-                                if d.last_seen_at else None)
+        payload["last_seen"] = iso(d.last_seen_at)
         self._pub(f"{self.base}/device/{fmt_id(d.device_id)}/state", payload)

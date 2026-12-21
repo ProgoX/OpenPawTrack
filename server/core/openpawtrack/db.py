@@ -74,6 +74,21 @@ CREATE TABLE IF NOT EXISTS activity (
 );
 """
 
+# Columns added after the first release; Database adds them to existing files.
+STATUS_COLUMNS = {
+    "mode": "TEXT",              # active | resting | charging
+    "still_since": "INTEGER",    # last motion, as exactly as the frames tell
+    "sats": "INTEGER",           # of the last GPS fix
+    "ttff_s": "INTEGER",
+    "fw": "TEXT",
+    "e_gps": "REAL",             # mAh since unplugged, from the last STATUS
+    "e_tx": "REAL",
+    "e_base": "REAL",
+    "battery_h": "INTEGER",
+    "fix_ok": "INTEGER",
+    "fix_fail": "INTEGER",
+}
+
 
 @dataclass
 class Device:
@@ -97,6 +112,10 @@ class Database:
         self.lock = threading.RLock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            have = {r["name"] for r in self.conn.execute("PRAGMA table_info(device_status)")}
+            for name, sql_type in STATUS_COLUMNS.items():
+                if name not in have:
+                    self.conn.execute(f"ALTER TABLE device_status ADD COLUMN {name} {sql_type}")
             self.conn.commit()
         if new:
             os.chmod(path, 0o600)  # holds device keys

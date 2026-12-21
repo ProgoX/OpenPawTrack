@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+- New per animal: last motion, mode (active, resting, charging) and active
+  minutes today.
+- New per tracker: GPS satellites and time to fix, firmware version,
+  estimated consumption and time on battery (needs tracker firmware 0.6).
+- The web UI shows mode, last motion and active minutes.
+
 ## 0.1.1
 - Fix the web UI map: OpenStreetMap tiles were blocked inside Home Assistant.
 

@@ -91,14 +91,16 @@ const T = {
         key_help:"Enter this command in the tracker's USB console. The key is shown only once.",
         no_fix:"no position yet", active:"active tracker", none:"no active tracker", conflict:"two trackers active",
         stale:"outdated", home:"at home", ago:"ago", remove:"remove", confirm_rm:"Remove tracker {id}?",
-        rx:"Receiver", charging:"charging", no_animals:"No animals yet. Add a tracker under Trackers." },
+        rx:"Receiver", charging:"charging", mode_active:"Active", mode_resting:"Resting", mode_charging:"Charging",
+        still:"last motion", today:"Active today", no_animals:"No animals yet. Add a tracker under Trackers." },
   de: { tab_map:"Karte", tab_devices:"Tracker", name:"Name", animal:"Tier", battery:"Akku", signal:"Signal",
         last_seen:"Zuletzt gesehen", add_title:"Tracker hinzufügen", device_id:"Geräte-ID (hex)", add_btn:"Hinzufügen und Schlüssel erzeugen",
         add_help:"Die Geräte-ID zeigt der Tracker in der USB-Konsole mit dem Befehl opt id.",
         key_help:"Diesen Befehl in die USB-Konsole des Trackers eingeben. Der Schlüssel wird nur einmal angezeigt.",
         no_fix:"noch keine Position", active:"aktiver Tracker", none:"kein aktiver Tracker", conflict:"zwei Tracker aktiv",
         stale:"veraltet", home:"zu Hause", ago:"her", remove:"entfernen", confirm_rm:"Tracker {id} entfernen?",
-        rx:"Empfänger", charging:"lädt", no_animals:"Noch keine Tiere. Füge unter „Tracker“ einen Tracker hinzu." },
+        rx:"Empfänger", charging:"lädt", mode_active:"Aktiv", mode_resting:"Ruht", mode_charging:"Lädt",
+        still:"letzte Bewegung", today:"Heute aktiv", no_animals:"Noch keine Tiere. Füge unter „Tracker“ einen Tracker hinzu." },
 };
 const TR = (navigator.language || "en").startsWith("de") ? T.de : T.en;
 document.documentElement.lang = TR === T.de ? "de" : "en";
@@ -154,6 +156,8 @@ async function refresh() {
     if (a.home) pills.push(`<span class="pill ok">${TR.home}</span>`);
     box.insertAdjacentHTML("beforeend", `<div class="card animal"><h2>🐈 ${esc(a.name)}</h2>
       <div class="muted">${a.fix_time ? ago(a.fix_time, st.now) + (a.hacc_m ? ` · ±${a.hacc_m} m` : "") : TR.no_fix}</div>
+      <div>${a.mode ? esc(TR["mode_" + a.mode] || a.mode) : ""}${a.still_since ? ` · ${TR.still}: ${ago(a.still_since, st.now)}` : ""}</div>
+      <div class="muted">${TR.today}: ${Math.round((a.active_today_s || 0) / 60)} min</div>
       <div class="muted">${a.active_device ? TR.active + ": " + esc(a.active_device) : TR.none}</div>
       <div style="margin-top:.35rem">${pills.join("")}</div></div>`);
     if (a.lat == null) continue;

@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import pathlib
+import sqlite3
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from openpawtrack import battery, protocol as p  # noqa: E402
-from openpawtrack.core import Core, RawFrame  # noqa: E402
-from openpawtrack.db import Database  # noqa: E402
+from openpawtrack.config import MqttConfig  # noqa: E402
+from openpawtrack.core import Core, RawFrame, active_seconds, midnight  # noqa: E402
+from openpawtrack.db import SCHEMA, Database  # noqa: E402
 from openpawtrack.hotswap import DeviceView, select_active  # noqa: E402
+from openpawtrack.mqtt import Publisher  # noqa: E402
 from openpawtrack.receiver import parse_rui3_line  # noqa: E402
 
 S = p.State
@@ -101,3 +104,80 @@ def test_rui3_parser():
     assert parse_rui3_line("+EVT:CCDD", pend) == (b"\xcc\xdd", -71, 7.0)
     assert parse_rui3_line("OK", pend) is None
     assert parse_rui3_line("+EVT:RXP2P RECEIVE TIMEOUT", pend) is None
+
+
+def rest(key, seq, t, rest_min, activity=0, state=S(0)):
+    return RawFrame(p.encode(key, 0xA1, seq, p.Rest(state, 3900, rest_min, activity)), -80, 5.0, "home", t)
+
+
+def test_still_since_and_mode():
+    db, core, key = setup()
+    animal = core.handle(pos(key, 1)).animal
+    assert animal.mode == "active" and animal.still_since == T0 + 1
+    # resting for 12 min; the rounded minutes of the next frame must not move the time
+    a = core.handle(rest(key, 2, T0 + 1000, 12)).animal
+    assert a.mode == "resting" and a.still_since == T0 + 1000 - 720
+    assert core.handle(rest(key, 3, T0 + 1610, 22)).animal.still_since == T0 + 280
+    # a STATUS frame says nothing about the cat
+    st = p.Status(S(0), 3900, 20.0, 250, 45, 0, 0, 120, 24, 7, 3)
+    res = core.handle(RawFrame(p.encode(key, 0xA1, 4, st), -80, 5.0, "home", T0 + 1620))
+    assert res.animal.mode == "resting" and res.animal.still_since == T0 + 280
+    d = res.device
+    assert (d.e_gps, d.e_tx, d.e_base, d.e_total) == (2.5, 0.45, 1.2, 4.15)
+    assert (d.battery_h, d.fix_ok, d.fix_fail) == (24, 7, 3)
+    # plugged in
+    hb = p.Heartbeat(S.CHARGING, 4150, p.ChargeState.CHARGING, 20.0, 0, 6)
+    res = core.handle(RawFrame(p.encode(key, 0xA1, 5, hb), -80, 5.0, "home", T0 + 1700))
+    assert res.animal.mode == "charging" and res.device.fw == "0.6"
+    assert res.animal.still_since == T0 + 280
+
+
+def test_gps_quality_comes_from_the_last_fix():
+    db, core, key = setup()
+    core.handle(pos(key, 1))
+    d = core.handle(pos(key, 2, state=S.MOVING)).device
+    assert d.sats == 9 and d.ttff_s == 4
+
+
+def test_active_seconds():
+    assert active_seconds([]) == 0 and active_seconds([(0, 5)]) == 0
+    assert active_seconds([(0, 10), (600, 22), (1200, 22)]) == 60
+    assert active_seconds([(0, 65530), (600, 4)]) == 50          # wrap
+    assert active_seconds([(0, 500), (600, 3)]) == 15            # tracker rebooted
+
+
+def test_active_today_starts_at_midnight():
+    db, core, key = setup()
+    noon = midnight(T0) + 12 * 3600
+    day = midnight(noon)
+    for seq, (t, act) in enumerate([(day - 7200, 0), (day - 300, 100), (day + 300, 110), (noon, 130)], 1):
+        a = core.handle(rest(key, seq, t, 0, act)).animal
+    assert a.active_today_s == 30 * 5
+
+
+def test_old_database_gets_the_new_columns(tmp_path):
+    path = str(tmp_path / "old.db")
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA)
+    con.close()
+    db = Database(path)
+    core = Core(db)
+    key = db.add_device(0xA1, "Minka A", "Minka")
+    assert core.handle(pos(key, 1)).device.sats == 9
+    db.conn.close()
+    assert Core(Database(path)).device_state(0xA1).mode == "active"
+
+
+def test_mqtt_payloads():
+    db, core, key = setup()
+    res = core.handle(rest(key, 1, T0, 12))
+    pub, sent = Publisher(MqttConfig(), "test"), {}
+    pub._pub = lambda topic, payload, retain=True: sent.__setitem__(topic, payload)
+    pub.publish_animal(res.animal)
+    pub.publish_device(res.device)
+    state = sent["openpawtrack/animal/minka/state"]
+    assert state["mode"] == "resting" and state["active_today_min"] == 0
+    assert state["last_motion"] == "2026-12-04T10:28:00+00:00"
+    assert sent["homeassistant/sensor/openpawtrack_minka_mode/config"]["options"] == ["active", "resting", "charging"]
+    assert "device_class" not in sent["homeassistant/sensor/openpawtrack_000000a1_sats/config"]
+    assert sent["openpawtrack/device/000000a1/state"]["e_total"] is None

@@ -35,6 +35,9 @@ class AnimalState:
     fix_time: int | None
     stale: bool
     home: bool
+    mode: str | None = None           # active | resting | charging
+    still_since: int | None = None    # last motion
+    active_today_s: int = 0
 
 
 @dataclass
@@ -52,6 +55,18 @@ class DeviceState:
     last_seen_at: int | None
     rssi: int | None
     snr: float | None
+    mode: str | None = None
+    still_since: int | None = None
+    sats: int | None = None
+    ttff_s: int | None = None
+    fw: str | None = None
+    e_gps: float | None = None
+    e_tx: float | None = None
+    e_base: float | None = None
+    e_total: float | None = None
+    battery_h: int | None = None
+    fix_ok: int | None = None
+    fix_fail: int | None = None
 
 
 @dataclass
@@ -65,6 +80,26 @@ class Result:
 
 def fmt_id(device_id: int) -> str:
     return f"{device_id:08x}"
+
+
+def active_seconds(readings: list[tuple[int, int]]) -> int:
+    """Active time from (received_at, counter) readings in time order (protocol.md §5.6).
+
+    More activity than time passed means that the tracker restarted its counter.
+    """
+    total = 0
+    for (t0, c0), (t1, c1) in zip(readings, readings[1:]):
+        limit = t1 - t0 + 10
+        delta = p.activity_delta_s(c0, c1)
+        if delta > limit:
+            delta = min(c1 * 5, limit)
+        total += delta
+    return total
+
+
+def midnight(now: int) -> int:
+    t = time.localtime(now)
+    return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1)))
 
 
 class Core:
@@ -134,6 +169,26 @@ class Core:
         if was_charging and not charging:
             sets.append("last_unplugged_at = ?")
             args.append(now)
+        mode = ("charging" if charging else "resting" if isinstance(msg, p.Rest)
+                else "active" if isinstance(msg, p.Position) else None)
+        if mode:  # the other messages do not say what the cat is doing
+            sets.append("mode = ?")
+            args.append(mode)
+        still = self._still_since(device_id, msg, state, now)
+        if still is not None:
+            sets.append("still_since = ?")
+            args.append(still)
+        extra = {}
+        if isinstance(msg, p.Position) and state & p.State.FIX_NEW:
+            extra = {"sats": msg.sats, "ttff_s": msg.ttff_s}
+        elif isinstance(msg, p.Heartbeat):
+            extra = {"fw": f"{msg.fw_major}.{msg.fw_minor}"}
+        elif isinstance(msg, p.Status):
+            extra = {"e_gps": msg.e_gps / 100, "e_tx": msg.e_tx / 100, "e_base": msg.e_base / 100,
+                     "battery_h": msg.uptime_h, "fix_ok": msg.fix_ok, "fix_fail": msg.fix_fail}
+        for col, val in extra.items():
+            sets.append(f"{col} = ?")
+            args.append(val)
         temp = getattr(msg, "temp_c", None)
         if temp is not None:
             sets.append("temp_c = ?")
@@ -157,6 +212,22 @@ class Core:
                 "INSERT OR IGNORE INTO fix(device_id, fix_time, lat_e7, lon_e7, hacc_m, source,"
                 " attributed_animal_id, received_at) VALUES (?,?,?,?,?,?,?,?)",
                 (device_id, fx.time, fx.lat_e7, fx.lon_e7, fx.hacc_m, source, attributed, now))
+
+    def _still_since(self, device_id: int, msg, state: p.State, now: int) -> int | None:
+        """When did the tracker last move? None = no news. Call before the activity is stored."""
+        row = self.db.query("SELECT still_since FROM device_status WHERE device_id = ?", (device_id,))
+        old = row[0]["still_since"] if row else None
+        if isinstance(msg, p.Rest):
+            new = now - msg.rest_min * 60
+            # rest_min is rounded: do not let the time jitter from frame to frame
+            return old if old is not None and abs(new - old) < 120 else new
+        if isinstance(msg, p.Position):
+            last = self.db.query("SELECT counter FROM activity WHERE device_id = ?"
+                                 " ORDER BY received_at DESC LIMIT 1", (device_id,))
+            if old is None or not last or last[0]["counter"] != msg.activity:
+                return now
+            return None
+        return now if old is None and state & p.State.MOVING else None
 
     def _active_at(self, animal_id: int | None, device_id: int, now: int) -> bool:
         # M1/M2: attribute by the current selection. M5 replaces this with activity intervals.
@@ -185,7 +256,21 @@ class Core:
         r = rows[0]
         return DeviceState(device_id, r["name"], r["animal"], r["batt_mv"], battery.percent(r["batt_mv"]),
                            r["temp_c"], bool(r["charging"]), bool(r["moving"]), bool(r["search"]),
-                           bool(r["home"]), r["last_seen_at"], r["last_rssi"], r["last_snr"])
+                           bool(r["home"]), r["last_seen_at"], r["last_rssi"], r["last_snr"],
+                           r["mode"], r["still_since"], r["sats"], r["ttff_s"], r["fw"],
+                           r["e_gps"], r["e_tx"], r["e_base"],
+                           None if r["e_gps"] is None else round(r["e_gps"] + r["e_tx"] + r["e_base"], 2),
+                           r["battery_h"], r["fix_ok"], r["fix_fail"])
+
+    def active_today_s(self, animal_id: int, now: int) -> int:
+        start, total = midnight(now), 0
+        for d in self.db.query("SELECT device_id FROM device WHERE animal_id = ?", (animal_id,)):
+            rows = self.db.query(
+                "SELECT received_at, counter FROM activity WHERE device_id = ? AND received_at >= COALESCE("
+                " (SELECT MAX(received_at) FROM activity WHERE device_id = ? AND received_at < ?), 0)"
+                " ORDER BY received_at", (d["device_id"], d["device_id"], start))
+            total += active_seconds([(r["received_at"], r["counter"]) for r in rows])
+        return min(total, now - start)
 
     def animal_state(self, animal_id: int, now: int | None = None) -> AnimalState | None:
         now = int(now or time.time())
@@ -200,11 +285,20 @@ class Core:
         if sel.active is not None:
             st = self.db.query("SELECT home FROM device_status WHERE device_id = ?", (sel.active,))
             home = bool(st and st[0]["home"])
+        # what it is doing: from the active tracker, else from the one heard last
+        dev = self.db.query(
+            "SELECT s.mode, s.still_since FROM device d JOIN device_status s ON s.device_id = d.device_id"
+            " WHERE d.animal_id = ? ORDER BY d.device_id = ? DESC, s.last_seen_at DESC LIMIT 1",
+            (animal_id, sel.active if sel.active is not None else -1))
+        doing = (dev[0]["mode"] if dev else None, dev[0]["still_since"] if dev else None,
+                 self.active_today_s(animal_id, now))
         if fix:
             f = fix[0]
             return AnimalState(animal_id, a["name"], sel.active, sel.conflict, f["lat_e7"] / 1e7,
-                               f["lon_e7"] / 1e7, f["hacc_m"], f["fix_time"], sel.active is None, home)
-        return AnimalState(animal_id, a["name"], sel.active, sel.conflict, None, None, None, None, True, home)
+                               f["lon_e7"] / 1e7, f["hacc_m"], f["fix_time"], sel.active is None, home,
+                               *doing)
+        return AnimalState(animal_id, a["name"], sel.active, sel.conflict, None, None, None, None, True, home,
+                           *doing)
 
     def all_states(self) -> tuple[list[AnimalState], list[DeviceState]]:
         animals = [s for a in self.db.animals() if (s := self.animal_state(a["id"]))]
