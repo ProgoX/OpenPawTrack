@@ -123,8 +123,10 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 const map = L_init();
 function L_init() {
   const m = window.L.map("map").setView([51.16, 10.45], 6);
+  // Home Assistant sends "Referrer-Policy: no-referrer"; OpenStreetMap blocks tiles without a referrer.
   window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
   }).addTo(m);
   return m;
 }
