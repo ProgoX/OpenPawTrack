@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* USB console commands: opt id | key | status | motion | rest | send | gps | interval | txpower | reboot */
+/* USB console commands: opt id | key | status | motion | rest | energy | usb | send | gps | interval | txpower | reboot */
 #include <stdlib.h>
 #include <string.h>
 #include <zephyr/shell/shell.h>
@@ -51,8 +51,50 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "GPS        %u fixes, %u failed, %u skipped, last fix %s", st->fix_ok, st->fix_fail,
 		    st->fix_skip, g->valid ? "yes" : "none");
 	shell_print(sh, "UTC        %u", gnss_unix_time());
+	float c;
+
+	if (temperature_c(&c)) {
+		shell_print(sh, "temp       %d C", (int)c);
+	}
+	shell_print(sh, "power      %s", app_energy()->on_battery ? "battery" : "USB");
 	shell_print(sh, "motion     %s, GNSS %s, %u REST frames",
 		    motion_active() ? "watching" : "not watching", gnss_sleep_state(), st->rests);
+	return 0;
+}
+
+static int cmd_energy(const struct shell *sh, size_t argc, char **argv)
+{
+	const struct energy *e = app_energy();
+	uint16_t v[8];
+
+	if (argc > 1) {
+		if (strcmp(argv[1], "send")) {
+			shell_error(sh, "opt energy [send]");
+			return -EINVAL;
+		}
+		app_send_status();
+		return 0;
+	}
+	en_values(e, k_uptime_get(), v);
+	shell_print(sh, "%s: %u min on battery", e->on_battery ? "running" : "last run",
+		    (uint32_t)(en_battery_ms(e, k_uptime_get()) / 60000));
+	shell_print(sh, "GPS   %3u.%02u mAh (%u s, %u fixes, %u failed)", v[0] / 100, v[0] % 100,
+		    (uint32_t)(e->gps_ms / 1000), v[6], v[7]);
+	shell_print(sh, "TX    %3u.%02u mAh (%u ms)", v[1] / 100, v[1] % 100, (uint32_t)e->tx_ms);
+	shell_print(sh, "base  %3u.%02u mAh (assumes %u uA)", v[4] / 100, v[4] % 100, EN_BASE_UA);
+	return 0;
+}
+
+static int cmd_usb(const struct shell *sh, size_t argc, char **argv)
+{
+	bool ignore = !strcmp(argv[1], "ignore");
+
+	if (!ignore && strcmp(argv[1], "auto")) {
+		shell_error(sh, "opt usb auto|ignore");
+		return -EINVAL;
+	}
+	app_ignore_usb(ignore);
+	shell_print(sh, ignore ? "acting as on battery, until the next reboot" : "USB power means charging");
 	return 0;
 }
 
@@ -154,6 +196,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(opt_cmds,
 	SHELL_CMD(id, NULL, "Show the device ID", cmd_id),
 	SHELL_CMD_ARG(key, NULL, "Set the 128-bit key: opt key <32 hex chars>", cmd_key, 2, 0),
 	SHELL_CMD(status, NULL, "Show status", cmd_status),
+	SHELL_CMD_ARG(energy, NULL, "Show the energy accounting; 'send' transmits it", cmd_energy, 1, 1),
+	SHELL_CMD_ARG(usb, NULL, "auto | ignore: act as on battery, for testing", cmd_usb, 2, 0),
 	SHELL_CMD(motion, NULL, "Show the motion sensor", cmd_motion),
 	SHELL_CMD_ARG(rest, NULL, "Rest after s without motion, for testing (30..86400)", cmd_rest, 2, 0),
 	SHELL_CMD(gps, NULL, "Show the last GPS fix", cmd_gps),

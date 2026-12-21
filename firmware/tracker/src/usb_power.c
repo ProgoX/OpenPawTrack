@@ -12,7 +12,7 @@
 
 LOG_MODULE_REGISTER(usb_power, LOG_LEVEL_INF);
 
-static bool vbus_present(void)
+bool usb_present(void)
 {
 	return nrf_power_usbregstatus_vbusdet_get(NRF_POWER);
 }
@@ -30,8 +30,10 @@ static void usb_msg_cb(struct usbd_context *const ctx, const struct usbd_msg *co
 {
 	if (msg->type == USBD_MSG_VBUS_READY) {
 		usb_set(ctx, true);
+		app_on_usb();
 	} else if (msg->type == USBD_MSG_VBUS_REMOVED) {
 		usb_set(ctx, false);
+		app_on_usb();
 	}
 }
 
@@ -59,7 +61,7 @@ BUILD_ASSERT(CONFIG_APPLICATION_INIT_PRIORITY > 0);
 void usb_power_init(void)
 {
 	/* without the callback, USB could not be switched on again: leave it on */
-	if (!cb_ok || vbus_present()) {
+	if (!cb_ok || usb_present()) {
 		return;
 	}
 	STRUCT_SECTION_FOREACH(usbd_context, ctx) {

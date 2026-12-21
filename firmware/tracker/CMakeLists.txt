@@ -15,6 +15,8 @@ target_sources(app PRIVATE
   src/shell_cmds.c
   src/usb_power.c
   src/activity.c
+  src/energy.c
+  src/temperature.c
   src/gps_policy.c
   src/motion.c
 )

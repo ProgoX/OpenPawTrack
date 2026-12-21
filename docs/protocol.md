@@ -272,8 +272,9 @@ GPS attempt was made and the server uses the configured home position.
 | 2 | 1 | `n` = 1..6 |
 | 3 | 13·n | n × `{fix_time u32, lat_e7 i32, lon_e7 i32, hacc_m u8}` |
 
-**`STATUS` (0x05)** — energy accounting since the last full charge. Sent every
-`STATUS_INTERVAL` (default 6 h) and on `GET_STATUS`. Energy values are in units
+**`STATUS` (0x05)** — energy accounting since the tracker was last unplugged (or
+rebooted). Sent every `STATUS_INTERVAL` (default 6 h) on battery, when external
+power is connected (the totals of the run that just ended) and on `GET_STATUS`. Energy values are in units
 of **0.01 mAh**, all fields `u16`, saturating.
 
 | Off | Size | Field |

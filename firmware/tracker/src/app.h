@@ -5,10 +5,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <zephyr/kernel.h>
+#include "energy.h"
 #include "proto.h"
 
 #define FW_MAJOR 0
-#define FW_MINOR 5
+#define FW_MINOR 6
 
 /* gnss.c */
 struct gnss_result {
@@ -71,10 +72,18 @@ uint16_t motion_rest_min(void);
 
 /* usb_power.c */
 void usb_power_init(void);         /* USB only while a cable is plugged in */
+bool usb_present(void);            /* external power on the USB connector */
+
+/* temperature.c */
+bool temperature_c(float *c);
 
 /* main.c */
 void app_trigger_send(void);
 void app_on_motion(void);
+void app_on_usb(void);
+void app_ignore_usb(bool on);         /* behave as on battery, for tests; until the next reboot */
+void app_send_status(void);
+const struct energy *app_energy(void);
 uint32_t *app_rest_threshold_s(void);   /* not saved, back to 600 s after a reboot */
 struct app_status {
 	uint32_t uplinks;
