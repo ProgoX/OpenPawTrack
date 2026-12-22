@@ -146,6 +146,15 @@ def decode_temp_c(b: int) -> float | None:
     return None if b == TEMP_UNKNOWN else b / 2 - 40
 
 
+def _opt_temp(t: float | None) -> bytes:
+    """POSITION and REST end in an optional temperature byte; None leaves it out."""
+    return b"" if t is None else bytes([encode_temp_c(t)])
+
+
+def _tail_temp(body: bytes, n: int) -> float | None:
+    return decode_temp_c(body[n]) if len(body) == n + 1 else None
+
+
 # --------------------------------------------------------------------------
 # header and crypto
 # --------------------------------------------------------------------------
@@ -243,11 +252,13 @@ class Position:
     sats: int = 0
     ttff_s: int = 0
     activity: int = 0            # cumulative active time, 5 s units, wraps at 2^16
+    temp_c: float | None = None  # optional trailing byte (firmware 0.8+)
     TYPE = MsgType.POSITION
 
     def pack_body(self) -> bytes:
         return (struct.pack("<BBH", int(self.state), encode_batt_mv(self.batt_mv), self.activity & 0xFFFF)
-                + self.fix.pack() + struct.pack("<BB", min(self.sats, 255), min(self.ttff_s, 255)))
+                + self.fix.pack() + struct.pack("<BB", min(self.sats, 255), min(self.ttff_s, 255))
+                + _opt_temp(self.temp_c))
 
 
 @dataclass
@@ -256,11 +267,12 @@ class Rest:
     batt_mv: int
     rest_min: int
     activity: int = 0            # cumulative active time, 5 s units, wraps at 2^16
+    temp_c: float | None = None  # optional trailing byte (firmware 0.8+)
     TYPE = MsgType.REST
 
     def pack_body(self) -> bytes:
         return struct.pack("<BBHH", int(self.state), encode_batt_mv(self.batt_mv),
-                           self.activity & 0xFFFF, min(self.rest_min, 0xFFFF))
+                           self.activity & 0xFFFF, min(self.rest_min, 0xFFFF)) + _opt_temp(self.temp_c)
 
 
 @dataclass
@@ -420,8 +432,8 @@ def encode(key: bytes, device_id: int, seq: int, msg: Message, profile: int = 0)
     return seal(key, hdr, bytes([int(msg.TYPE)]) + msg.pack_body())
 
 
-def _need(body: bytes, n: int, name: str) -> None:
-    if len(body) != n:
+def _need(body: bytes, n: int, name: str, optional: int = 0) -> None:
+    if not n <= len(body) <= n + optional:
         raise ProtocolError(f"{name}: body length {len(body)}, expected {n}")
 
 
@@ -437,13 +449,14 @@ def decode(key: bytes, frame: bytes) -> tuple[Header, Message]:
     b = pt[1:]
 
     if mtype == MsgType.POSITION:
-        _need(b, 19, "POSITION")
+        _need(b, 19, "POSITION", optional=1)
         st, bt, act = struct.unpack_from("<BBH", b, 0)
-        return header, Position(State(st), decode_batt_mv(bt), Fix.unpack_from(b, 4), b[17], b[18], act)
+        return header, Position(State(st), decode_batt_mv(bt), Fix.unpack_from(b, 4), b[17], b[18], act,
+                                _tail_temp(b, 19))
     if mtype == MsgType.REST:
-        _need(b, 6, "REST")
-        st, bt, act, rm = struct.unpack("<BBHH", b)
-        return header, Rest(State(st), decode_batt_mv(bt), rm, act)
+        _need(b, 6, "REST", optional=1)
+        st, bt, act, rm = struct.unpack_from("<BBHH", b, 0)
+        return header, Rest(State(st), decode_batt_mv(bt), rm, act, _tail_temp(b, 6))
     if mtype == MsgType.HEARTBEAT:
         _need(b, 6, "HEARTBEAT")
         st, bt, ch, tc, ma, mi = struct.unpack("<BBBBBB", b)

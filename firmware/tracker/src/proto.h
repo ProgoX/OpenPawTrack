@@ -79,8 +79,9 @@ int opt_open(const uint8_t key[OPT_KEY_LEN], const uint8_t *frame, size_t len,
 
 /* Uplink message builders: write type + body into `p` (>= 110 bytes), return length. */
 size_t opt_build_position(uint8_t *p, uint8_t state, int batt_mv, uint16_t activity,
-			  const struct opt_fix *fix, uint8_t sats, uint8_t ttff_s);
-size_t opt_build_rest(uint8_t *p, uint8_t state, int batt_mv, uint16_t activity, uint16_t rest_min);
+			  const struct opt_fix *fix, uint8_t sats, uint8_t ttff_s, uint8_t temp);
+size_t opt_build_rest(uint8_t *p, uint8_t state, int batt_mv, uint16_t activity, uint16_t rest_min,
+		      uint8_t temp);
 size_t opt_build_heartbeat(uint8_t *p, uint8_t state, int batt_mv, uint8_t charge, uint8_t temp,
 			   uint8_t fw_major, uint8_t fw_minor);
 size_t opt_build_backlog(uint8_t *p, uint8_t state, int batt_mv, const struct opt_fix *fixes, uint8_t n);

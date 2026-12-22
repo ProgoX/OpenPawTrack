@@ -9,9 +9,9 @@
       "name": "position_fresh_fix",
       "type": "POSITION",
       "seq": 42,
-      "plaintext_hex": "015593d2048098126b9425b11cfa45e606060904",
-      "frame_hex": "204d3c2b1a2a0000005b7447194c5b8ac0fd915680e84496755623d76d3a2bc3a7",
-      "frame_len": 33,
+      "plaintext_hex": "015593d2048098126b9425b11cfa45e60606090469",
+      "frame_hex": "204d3c2b1a2a0000005b7447194c5b8ac0fd915680e84496755623d76d3f2700d115",
+      "frame_len": 34,
       "airtime_ms_sf9": 246.8
     },
     {
@@ -36,18 +36,18 @@
       "name": "rest",
       "type": "REST",
       "seq": 45,
-      "plaintext_hex": "02419116052500",
-      "frame_hex": "204d3c2b1a2d0000001c2b8dcec7b1c7fb91ecb9",
-      "frame_len": 20,
+      "plaintext_hex": "0241911605250049",
+      "frame_hex": "204d3c2b1a2d0000001c2b8dcec7b1c7a4c8f72312",
+      "frame_len": 21,
       "airtime_ms_sf9": 185.3
     },
     {
       "name": "position_home",
       "type": "POSITION",
       "seq": 50,
-      "plaintext_hex": "01c5901e058098126b9425b11cfa45e606060000",
-      "frame_hex": "204d3c2b1a32000000d82b1a88c5f0fb70f76627dab7cab3fdc8eff3f83c884044",
-      "frame_len": 33,
+      "plaintext_hex": "01c5901e058098126b9425b11cfa45e60606000058",
+      "frame_hex": "204d3c2b1a32000000d82b1a88c5f0fb70f76627dab7cab3fdc8eff3f8c5157cfb5e",
+      "frame_len": 34,
       "airtime_ms_sf9": 246.8
     },
     {

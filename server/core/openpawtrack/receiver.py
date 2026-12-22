@@ -230,7 +230,8 @@ class SimReceiver(threading.Thread):
                 st |= p.State.SEARCH
             msg = p.Position(st, batt, p.Fix(int(time.time()), round(lat * 1e7), round(lon * 1e7),
                                             rnd.randint(3, 12)), sats=rnd.randint(6, 12),
-                             ttff_s=rnd.randint(1, 8), activity=activity)
+                             ttff_s=rnd.randint(1, 8), activity=activity,
+                             temp_c=round(rnd.uniform(2, 20) * 2) / 2)
             frame = p.encode(dev.key, dev.device_id, seq, msg)
             seq += 1
             self.on_frame(RawFrame(frame, rnd.randint(-110, -70), rnd.uniform(-5, 9), self.receiver_id))

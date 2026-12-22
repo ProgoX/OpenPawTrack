@@ -68,6 +68,7 @@ class DeviceState:
     battery_h: int | None = None
     fix_ok: int | None = None
     fix_fail: int | None = None
+    temp_at: int | None = None       # when temp_c was measured
 
 
 @dataclass
@@ -193,8 +194,8 @@ class Core:
             args.append(val)
         temp = getattr(msg, "temp_c", None)
         if temp is not None:
-            sets.append("temp_c = ?")
-            args.append(temp)
+            sets.append("temp_c = ?, temp_at = ?")
+            args += [temp, now]
         db.execute(f"UPDATE device_status SET {', '.join(sets)} WHERE device_id = ?", (*args, device_id))
 
         if isinstance(msg, (p.Position, p.Rest)):
@@ -262,7 +263,7 @@ class Core:
                            r["mode"], r["still_since"], r["sats"], r["ttff_s"], r["fw"],
                            r["e_gps"], r["e_tx"], r["e_base"],
                            None if r["e_gps"] is None else round(r["e_gps"] + r["e_tx"] + r["e_base"], 2),
-                           r["battery_h"], r["fix_ok"], r["fix_fail"])
+                           r["battery_h"], r["fix_ok"], r["fix_fail"], r["temp_at"])
 
     def tracker_of(self, animal_id: int) -> int | None:
         """The tracker to send commands to: the active one, else the one heard last."""

@@ -151,6 +151,15 @@ static uint8_t base_state(void)
 	       (gnss_unix_time() ? OPT_ST_TIME_VALID : 0);
 }
 
+/* Die temperature for every uplink that carries one (protocol.md §5.5). */
+static uint8_t temp_byte(void)
+{
+	float c = 0;
+	bool ok = temperature_c(&c);
+
+	return opt_encode_temp(c, ok);
+}
+
 static void heartbeat(void)
 {
 	uint8_t plain[32];
@@ -278,7 +287,7 @@ static void send_search_position(const struct gnss_result *g, bool fresh)
 				       .hacc_m = 255};
 	}
 	size_t n = opt_build_position(plain, base_state() | (fresh ? OPT_ST_FIX_NEW : 0), battery_mv(),
-				      motion_activity(), &fix, fresh ? g->sats : 0, fresh ? 0 : 255);
+				      motion_activity(), &fix, fresh ? g->sats : 0, fresh ? 0 : 255, temp_byte());
 
 	send(plain, n, store_next_seq());
 }
@@ -323,7 +332,7 @@ static void rest(void)
 	uint8_t plain[32];
 	uint8_t state = base_state();
 	uint16_t min = motion_rest_min();
-	size_t n = opt_build_rest(plain, state, battery_mv(), motion_activity(), min);
+	size_t n = opt_build_rest(plain, state, battery_mv(), motion_activity(), min, temp_byte());
 	uint32_t seq = store_next_seq();
 
 	send(plain, n, seq);
@@ -379,7 +388,8 @@ static bool cycle(bool use_gps)
 		state |= OPT_ST_TIME_VALID;
 	}
 
-	size_t n = opt_build_position(plain, state, battery_mv(), motion_activity(), &g.fix, g.sats, g.ttff_s);
+	size_t n = opt_build_position(plain, state, battery_mv(), motion_activity(), &g.fix, g.sats, g.ttff_s,
+				      temp_byte());
 	uint32_t seq = store_next_seq();
 
 	send(plain, n, seq);

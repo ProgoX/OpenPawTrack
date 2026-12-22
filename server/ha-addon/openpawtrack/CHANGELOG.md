@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+- The tracker temperature comes with every report (needs tracker firmware 0.8);
+  before, it came only every 6 hours on battery.
+- New sensor "Temperature measured" shows when the temperature was taken.
+
 ## 0.4.0
 - **Search mode** (needs tracker firmware 0.7): a switch per animal in Home
   Assistant and a button in the web UI. The tracker then sends its position

@@ -197,7 +197,7 @@ static size_t put_fix(uint8_t *p, const struct opt_fix *f)
 }
 
 size_t opt_build_position(uint8_t *p, uint8_t state, int batt_mv, uint16_t activity,
-			  const struct opt_fix *fix, uint8_t sats, uint8_t ttff_s)
+			  const struct opt_fix *fix, uint8_t sats, uint8_t ttff_s, uint8_t temp)
 {
 	p[0] = OPT_T_POSITION;
 	p[1] = state;
@@ -206,17 +206,20 @@ size_t opt_build_position(uint8_t *p, uint8_t state, int batt_mv, uint16_t activ
 	put_fix(&p[5], fix);
 	p[18] = sats;
 	p[19] = ttff_s;
-	return 20;
+	p[20] = temp;
+	return 21;
 }
 
-size_t opt_build_rest(uint8_t *p, uint8_t state, int batt_mv, uint16_t activity, uint16_t rest_min)
+size_t opt_build_rest(uint8_t *p, uint8_t state, int batt_mv, uint16_t activity, uint16_t rest_min,
+		      uint8_t temp)
 {
 	p[0] = OPT_T_REST;
 	p[1] = state;
 	p[2] = opt_encode_batt(batt_mv);
 	put_u16(&p[3], activity);
 	put_u16(&p[5], rest_min);
-	return 7;
+	p[7] = temp;
+	return 8;
 }
 
 size_t opt_build_heartbeat(uint8_t *p, uint8_t state, int batt_mv, uint8_t charge, uint8_t temp,

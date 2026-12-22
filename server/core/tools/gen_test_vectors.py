@@ -18,14 +18,14 @@ S = p.State
 
 CASES = [
     ("position_fresh_fix", 42, p.Position(S.ACK_REQ | S.MOVING | S.FIX_NEW | S.TIME_VALID, 3970,
-        p.Fix(1796380800, 481371540, 115754490, 6), sats=9, ttff_s=4, activity=1234)),
+        p.Fix(1796380800, 481371540, 115754490, 6), sats=9, ttff_s=4, activity=1234, temp_c=12.5)),
     ("position_no_fix", 43, p.Position(S.ACK_REQ | S.MOVING | S.TIME_VALID, 3960,
         p.Fix(1796380800, 481371540, 115754490, 6), sats=0, ttff_s=255, activity=1240)),
     ("position_search", 44, p.Position(S.MOVING | S.SEARCH | S.FIX_NEW | S.TIME_VALID, 3900,
         p.Fix(1796381405, 481372001, 115753002, 3), sats=11, ttff_s=1, activity=1301)),
-    ("rest", 45, p.Rest(S.ACK_REQ | S.TIME_VALID, 3950, 37, activity=1302)),
+    ("rest", 45, p.Rest(S.ACK_REQ | S.TIME_VALID, 3950, 37, activity=1302, temp_c=-3.5)),
     ("position_home", 50, p.Position(S.ACK_REQ | S.MOVING | S.TIME_VALID | S.HOME, 3940,
-        p.Fix(1796380800, 481371540, 115754490, 6), sats=0, ttff_s=0, activity=1310)),
+        p.Fix(1796380800, 481371540, 115754490, 6), sats=0, ttff_s=0, activity=1310, temp_c=4.0)),
     ("heartbeat_charging", 46, p.Heartbeat(S.ACK_REQ | S.CHARGING | S.TIME_VALID, 4150,
         p.ChargeState.CHARGING, 21.5, 0, 1)),
     ("backlog_two", 47, p.Backlog(S.ACK_REQ | S.BACKLOG_PENDING | S.TIME_VALID, 3900, [

@@ -19,6 +19,8 @@ def _sample_messages():
         p.Position(S.ACK_REQ | S.FIX_NEW, 3970, p.Fix(1796380800, 481371540, 115754490, 6), 9, 4, 65535),
         p.Position(S.HOME | S.TIME_VALID, 3970, p.Fix(1, 2, 3, 4), 0, 0, 7),
         p.Rest(S.ACK_REQ, 3950, 37, 500),
+        p.Rest(S.ACK_REQ, 3950, 37, 500, -7.5),
+        p.Position(S.FIX_NEW, 3970, p.Fix(1, 2, 3, 4), 8, 2, 9, 18.0),
         p.Heartbeat(S.CHARGING, 4150, p.ChargeState.FULL, 24.5, 1, 2),
         p.Heartbeat(S.CHARGING, 4150, p.ChargeState.FAULT, None, 1, 2),
         p.Backlog(S.BACKLOG_PENDING, 3900, [p.Fix(1, 2, 3, 4)] * 6),
@@ -148,3 +150,16 @@ def test_activity_delta_wraps():
 def test_search_interval_minimum():
     with pytest.raises(ValueError):
         p.Command.search_start(1800, 2)
+
+
+def test_temperature_byte_is_optional():
+    """Firmware 0.8 appends the temperature to POSITION and REST; older frames still decode."""
+    old = p.encode(KEY, DEV, 9, p.Rest(S(0), 3700, 1))
+    new = p.encode(KEY, DEV, 10, p.Rest(S(0), 3700, 1, 0, 21.5))
+    assert len(new) == len(old) + 1
+    assert p.decode(KEY, old)[1].temp_c is None
+    assert p.decode(KEY, new)[1].temp_c == 21.5
+    hdr = p.Header(DEV, 11, p.Direction.UPLINK)
+    too_long = p.seal(KEY, hdr, bytes([p.MsgType.REST]) + p.Rest(S(0), 3700, 1).pack_body() + b"\x00\x00")
+    with pytest.raises(p.ProtocolError):
+        p.decode(KEY, too_long)

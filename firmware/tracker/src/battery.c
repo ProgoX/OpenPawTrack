@@ -6,8 +6,10 @@
 
 LOG_MODULE_REGISTER(battery, LOG_LEVEL_INF);
 
-/* RAK4631: VBAT -> 1M / 1.5M divider -> AIN3; RAK's calibrated factor is 1.73 */
-#define DIVIDER_X1000 1730
+/* RAK4631: VBAT -> 1M / 1.5M divider -> AIN3, i.e. 2.5 / 1.5 = 1.667. RAK's example code
+ * uses 1.73, which read 3.5 % high against a Fluke 87V on our board (4.106 V measured,
+ * 4.25 V reported); 1.671 is the measured factor. */
+#define DIVIDER_X1000 1671
 
 static const struct adc_dt_spec ch = ADC_DT_SPEC_GET_BY_IDX(DT_PATH(zephyr_user), 0);
 

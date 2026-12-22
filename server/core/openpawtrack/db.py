@@ -87,6 +87,7 @@ STATUS_COLUMNS = {
     "battery_h": "INTEGER",
     "fix_ok": "INTEGER",
     "fix_fail": "INTEGER",
+    "temp_at": "INTEGER",        # when temp_c was received
 }
 
 

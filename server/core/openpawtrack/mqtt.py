@@ -181,6 +181,7 @@ class Publisher:
             ("temperature", "Temperature", "temperature", "°C", "{{ value_json.temp_c }}", "measurement"),
             ("rssi", "Signal strength", "signal_strength", "dBm", "{{ value_json.rssi }}", "measurement"),
             ("last_seen", "Last seen", "timestamp", None, "{{ value_json.last_seen }}", None),
+            ("temp_at", "Temperature measured", "timestamp", None, "{{ value_json.temp_at }}", None),
             ("sats", "GPS satellites", None, "satellites", "{{ value_json.sats }}", "measurement"),
             ("ttff", "GPS time to fix", "duration", "s", "{{ value_json.ttff_s }}", "measurement"),
             ("firmware", "Firmware", None, None, "{{ value_json.fw }}", None),
@@ -208,4 +209,5 @@ class Publisher:
         payload = asdict(d)
         payload["device_id"] = fmt_id(d.device_id)
         payload["last_seen"] = iso(d.last_seen_at)
+        payload["temp_at"] = iso(d.temp_at)
         self._pub(f"{self.base}/device/{fmt_id(d.device_id)}/state", payload)

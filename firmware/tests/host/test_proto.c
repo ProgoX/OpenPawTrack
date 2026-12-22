@@ -77,11 +77,11 @@ int main(void)
 	uint8_t p[128];
 	size_t n;
 
-	n = opt_build_position(p, 0x01 | 0x04 | 0x10 | 0x40, 3970, 1234, &f, 9, 4);
+	n = opt_build_position(p, 0x01 | 0x04 | 0x10 | 0x40, 3970, 1234, &f, 9, 4, opt_encode_temp(12.5f, true));
 	expect_plain("position_fresh_fix", p, n);
-	n = opt_build_position(p, 0x01 | 0x04 | 0x40 | 0x80, 3940, 1310, &f, 0, 0);
+	n = opt_build_position(p, 0x01 | 0x04 | 0x40 | 0x80, 3940, 1310, &f, 0, 0, opt_encode_temp(4.0f, true));
 	expect_plain("position_home", p, n);
-	n = opt_build_rest(p, 0x01 | 0x40, 3950, 1302, 37);
+	n = opt_build_rest(p, 0x01 | 0x40, 3950, 1302, 37, opt_encode_temp(-3.5f, true));
 	expect_plain("rest", p, n);
 	n = opt_build_heartbeat(p, 0x01 | 0x02 | 0x40, 4150, 1, opt_encode_temp(21.5f, true), 0, 1);
 	expect_plain("heartbeat_charging", p, n);

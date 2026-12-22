@@ -110,6 +110,17 @@ def rest(key, seq, t, rest_min, activity=0, state=S(0)):
     return RawFrame(p.encode(key, 0xA1, seq, p.Rest(state, 3900, rest_min, activity)), -80, 5.0, "home", t)
 
 
+def test_temperature_time_is_kept():
+    db, core, key = setup()
+    core.handle(pos(key, 1))
+    msg = p.Rest(S(0), 3900, 5, 0, 3.5)
+    d = core.handle(RawFrame(p.encode(key, 0xA1, 2, msg), -80, 5.0, "home", T0 + 600)).device
+    assert d.temp_c == 3.5 and d.temp_at == T0 + 600
+    # a frame without temperature keeps value and time
+    d = core.handle(rest(key, 3, T0 + 1200, 15)).device
+    assert d.temp_c == 3.5 and d.temp_at == T0 + 600
+
+
 def test_still_since_and_mode():
     db, core, key = setup()
     animal = core.handle(pos(key, 1)).animal

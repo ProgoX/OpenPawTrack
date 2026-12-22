@@ -9,7 +9,7 @@
 #include "proto.h"
 
 #define FW_MAJOR 0
-#define FW_MINOR 7
+#define FW_MINOR 8
 
 /* gnss.c */
 struct gnss_result {

@@ -186,7 +186,7 @@ tells the server whether the tracker's clock can be trusted.
 2500–5050 mV. The server converts voltage to percent using a LiPo discharge
 curve.
 
-### 5.5 Temperature byte (`HEARTBEAT`, `STATUS`)
+### 5.5 Temperature byte (`HEARTBEAT`, `STATUS`, optional in `POSITION`, `REST`)
 
 `temp = round((°C + 40) × 2)`, clamped to 0..254, which covers −40 to +87 °C
 in 0.5 °C steps. `0xFF` = unknown. The source is the nRF52840's on-die
@@ -212,8 +212,8 @@ otherwise. Frames with a wrong body length MUST be dropped.
 
 | Type | Dir | Name | Body | Frame |
 |---|---|---|---|---|
-| `0x01` | ↑ | `POSITION` | 19 | 33 |
-| `0x02` | ↑ | `REST` | 6 | 20 |
+| `0x01` | ↑ | `POSITION` | 19 (+1) | 33 (34) |
+| `0x02` | ↑ | `REST` | 6 (+1) | 20 (21) |
 | `0x03` | ↑ | `HEARTBEAT` | 6 | 20 |
 | `0x04` | ↑ | `BACKLOG` | 3 + 13·n (n = 1..6) | 30..95 |
 | `0x05` | ↑ | `STATUS` | 19 | 33 |
@@ -238,6 +238,7 @@ A type sent in the wrong direction MUST be dropped.
 | 16 | 1 | `hacc_m`: horizontal accuracy in m, 255 = ≥255 / unknown |
 | 17 | 1 | `sats`: satellites used |
 | 18 | 1 | `ttff_s`: time to fix in this cycle, 255 = timeout |
+| 19 | 1 | `temp` (§5.5), optional |
 
 If `FIX_NEW` is not set, the GPS attempt failed this cycle and the fields carry
 the **last known fix**. `fix_time` then shows its age. If `HOME` is set, no
@@ -251,6 +252,11 @@ GPS attempt was made and the server uses the configured home position.
 | 1 | 1 | batt |
 | 2 | 2 | `activity` (u16, §5.6) |
 | 4 | 2 | `rest_min` (u16): minutes since the last motion, saturating |
+| 6 | 1 | `temp` (§5.5), optional |
+
+The optional `temp` byte at the end of `POSITION` and `REST` is sent by
+firmware 0.8 and later, so the temperature is never older than one report. A
+receiver MUST accept both lengths and MUST NOT accept any other.
 
 **`HEARTBEAT` (0x03)** — sent while charging.
 

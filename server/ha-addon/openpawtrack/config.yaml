@@ -1,5 +1,5 @@
 name: OpenPawTrack
-version: "0.4.0"
+version: "0.5.0"
 slug: openpawtrack
 description: Local LoRa GPS tracker for cats. No cloud, no subscription.
 url: https://github.com/ProgoX/OpenPawTrack
