@@ -63,3 +63,31 @@ def test_addon_config(monkeypatch):
     assert cfg.serial_port == "/dev/ttyUSB0" and cfg.db_path == "/data/openpawtrack.db"
     assert "172.30.32.2" in cfg.web_allowed_ips and not cfg.mqtt.enabled
     assert len(cfg.rui3_init) > 5
+
+
+def test_supervisor_mqtt_waits_for_the_broker(monkeypatch):
+    import io
+    import json as _json
+    from openpawtrack import ha_addon
+
+    calls = {"n": 0}
+
+    def fake_urlopen(req, timeout):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise OSError("HTTP Error 400: Bad Request")
+        body = _json.dumps({"data": {"host": "core-mosquitto", "port": 1883,
+                                     "username": "u", "password": "p"}}).encode()
+        return io.BytesIO(body)
+
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "t")
+    monkeypatch.setattr(ha_addon.urllib.request, "urlopen", fake_urlopen)
+    slept = []
+    cfg = ha_addon.supervisor_mqtt(wait_s=60, retry_s=10, sleep=slept.append)
+    assert cfg is not None and cfg.host == "core-mosquitto" and cfg.port == 1883
+    assert slept == [10, 10]
+
+    calls["n"] = -100
+    slept.clear()
+    assert ha_addon.supervisor_mqtt(wait_s=30, retry_s=10, sleep=slept.append) is None
+    assert slept == [10, 10, 10]

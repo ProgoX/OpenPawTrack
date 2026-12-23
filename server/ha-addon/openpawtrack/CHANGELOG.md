@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+- After a Home Assistant restart the add-on waits up to 5 minutes for the MQTT
+  broker. Before, it could start first and then ran without MQTT: no sensor
+  updates and the search switch did nothing.
+
 ## 0.5.0
 - The tracker temperature comes with every report (needs tracker firmware 0.8);
   before, it came only every 6 hours on battery.

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 import urllib.request
 
 from .app import App
@@ -15,18 +16,32 @@ log = logging.getLogger("openpawtrack.addon")
 INGRESS_IP = "172.30.32.2"
 
 
-def supervisor_mqtt() -> MqttConfig | None:
+MQTT_WAIT_S = 300   # after a Home Assistant restart the broker may come up later
+MQTT_RETRY_S = 10
+
+
+def supervisor_mqtt(wait_s: float = MQTT_WAIT_S, retry_s: float = MQTT_RETRY_S,
+                    sleep=time.sleep) -> MqttConfig | None:
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
         return None
     req = urllib.request.Request("http://supervisor/services/mqtt",
                                  headers={"Authorization": f"Bearer {token}"})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            d = json.load(r)["data"]
-    except Exception as exc:
-        log.warning("no MQTT service from the Supervisor (%s); MQTT disabled", exc)
-        return None
+    waited = 0.0
+    while True:
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                d = json.load(r)["data"]
+            break
+        except Exception as exc:
+            if waited >= wait_s:
+                log.warning("no MQTT service from the Supervisor (%s); MQTT disabled", exc)
+                return None
+            if waited == 0:
+                log.info("no MQTT service from the Supervisor yet (%s); retrying for up to %d s",
+                         exc, wait_s)
+            sleep(retry_s)
+            waited += retry_s
     return MqttConfig(enabled=True, host=d["host"], port=int(d["port"]),
                       username=d.get("username", ""), password=d.get("password", ""))
 
