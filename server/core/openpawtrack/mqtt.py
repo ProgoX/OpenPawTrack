@@ -32,6 +32,7 @@ class Publisher:
         self.receiver_id = "home"
         self.receiver_status = "starting"
         self.on_search = None          # called with (animal_id, on)
+        self.on_locate = None          # called with (animal_id)
         self._animal_ids: dict[str, int] = {}
 
     # ------------------------------------------------------------------
@@ -56,9 +57,14 @@ class Publisher:
                 self.publish_animal(a)
             self.publish_receiver(self.receiver_status)
             client.subscribe(f"{self.base}/animal/+/search/set")
+            client.subscribe(f"{self.base}/animal/+/locate/set")
 
         def on_message(client, userdata, msg):
-            if not msg.retain:  # an old command must not start a search
+            if msg.retain:  # an old command must not start a search
+                return
+            if msg.topic.endswith("/locate/set"):
+                self.handle_locate(msg.topic)
+            else:
                 self.handle_search(msg.topic, msg.payload.decode(errors="replace"))
 
         c.on_connect = on_connect
@@ -78,6 +84,11 @@ class Publisher:
         animal_id = self._animal_ids.get(topic.split("/")[-3])
         if animal_id is not None and self.on_search and payload in ("ON", "OFF"):
             self.on_search(animal_id, payload == "ON")
+
+    def handle_locate(self, topic: str) -> None:
+        animal_id = self._animal_ids.get(topic.split("/")[-3])
+        if animal_id is not None and self.on_locate:
+            self.on_locate(animal_id)
 
     def _pub(self, topic: str, payload, retain: bool = True) -> None:
         if self.client is None:
@@ -151,6 +162,14 @@ class Publisher:
             "name": "Search status", "unique_id": f"openpawtrack_{s}_search_status", "device_class": "enum",
             "options": ["idle", "starting", "active", "stopping", "failed", "rejected"], "state_topic": state_t,
             "value_template": "{{ value_json.search }}", "icon": "mdi:magnify", "device": dev, **avail})
+        self._pub(f"{dp}/button/openpawtrack_{s}_locate/config", {
+            "name": "Locate now", "unique_id": f"openpawtrack_{s}_locate", "icon": "mdi:crosshairs-gps",
+            "command_topic": f"{self.base}/animal/{s}/locate/set", "payload_press": "PRESS",
+            "device": dev, **avail})
+        self._pub(f"{dp}/sensor/openpawtrack_{s}_locate_status/config", {
+            "name": "Locate status", "unique_id": f"openpawtrack_{s}_locate_status", "device_class": "enum",
+            "options": ["idle", "locating", "updated", "no_fix", "failed", "rejected"], "state_topic": state_t,
+            "value_template": "{{ value_json.locate }}", "icon": "mdi:crosshairs-gps", "device": dev, **avail})
         self._announced.add(key)
 
     def publish_animal(self, a: AnimalState) -> None:
@@ -160,7 +179,7 @@ class Publisher:
             "active_device": fmt_id(a.active_device) if a.active_device is not None else None,
             "conflict": a.conflict, "stale": a.stale, "home": a.home,
             "last_fix": iso(a.fix_time), "last_motion": iso(a.still_since), "mode": a.mode,
-            "active_today_min": round(a.active_today_s / 60), "search": a.search,
+            "active_today_min": round(a.active_today_s / 60), "search": a.search, "locate": a.locate,
         }
         if a.lat is None:  # HA needs coordinates; leave the old position in place
             payload = {k: v for k, v in payload.items() if k not in ("latitude", "longitude", "gps_accuracy")}

@@ -170,3 +170,62 @@ def test_receiver_sends_and_returns_to_receiving(monkeypatch):
     rx._transmit(mod, b"\xaa\xbb", 2500)
     assert mod.cmds == ["AT+PRECV=0", "AT+PPL=2500", "AT+IQINVER=1", "AT+PSEND=AABB",
                         "AT+PRECV=0", "AT+IQINVER=0", "AT+PPL=8", "AT+PRECV=65534"]
+
+
+def _rest(w, state=S(0)):
+    return w.uplink(p.Rest(state, 3900, 0, 30))
+
+
+def test_locate_while_resting_stops_at_the_first_fix():
+    from openpawtrack.downlink import LOCATE_S
+    w = World()
+    animal = w.position()
+    _rest(w)
+    assert w.core.locate(animal.animal_id)
+    assert w.animal().locate == "locating" and w.animal().search == "idle"
+    w.dl.tick()
+    hdr, msg = p.decode(w.key, w.air[0][0])
+    assert w.air[0][1] == LONG_PREAMBLE and msg.commands == [p.Command.search_start(LOCATE_S, 5)]
+    a = w.ack(S.SEARCH)
+    assert a.locate == "locating" and a.search == "idle"   # the switch stays off
+    w.position(S.SEARCH)                                    # no new fix yet: keep going
+    assert w.animal().locate == "locating" and len(w.air) == 1
+    a = w.position(S.SEARCH | S.FIX_NEW)
+    assert a.locate == "updated" and a.search == "idle"
+    w.position(S.SEARCH)                                    # the stop follows the next uplink
+    assert p.decode(w.key, w.air[-1][0])[1].commands == [p.Command.search_stop()]
+    assert w.air[-1][1] == SHORT_PREAMBLE
+    a = w.ack()
+    assert a.locate == "updated" and a.search == "idle"
+
+
+def test_locate_without_fix_ends_by_itself():
+    from openpawtrack.downlink import LOCATE_S
+    w = World()
+    animal = w.position()
+    assert w.core.locate(animal.animal_id)
+    w.dl.tick()
+    w.ack(S.SEARCH)
+    w.now += LOCATE_S + 61
+    w.dl.tick()
+    assert w.animal().locate == "no_fix"
+
+
+def test_locate_leaves_a_running_search_alone():
+    w = World()
+    animal = w.position()
+    w.core.set_search(animal.animal_id, True)
+    w.dl.tick()
+    w.ack(S.SEARCH)
+    assert not w.core.locate(animal.animal_id)
+    assert w.animal().search == "active" and w.animal().locate == "idle"
+
+
+def test_search_takes_over_a_locate():
+    w = World()
+    animal = w.position()
+    w.core.locate(animal.animal_id)
+    w.dl.tick()
+    w.ack(S.SEARCH)
+    w.core.set_search(animal.animal_id, True)
+    assert w.animal().locate == "idle" and w.animal().search == "starting"

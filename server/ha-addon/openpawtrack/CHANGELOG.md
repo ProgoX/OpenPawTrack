@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+- **Locate now**: a button per animal in Home Assistant and in the web UI
+  fetches one fresh position, also while the tracker rests. The add-on starts
+  a short search and stops it at the first new fix; without GPS reception it
+  ends after about 3 minutes. New sensor "Locate status". No new tracker
+  firmware needed.
+
 ## 0.5.1
 - After a Home Assistant restart the add-on waits up to 5 minutes for the MQTT
   broker. Before, it could start first and then ran without MQTT: no sensor

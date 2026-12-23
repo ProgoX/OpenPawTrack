@@ -5,6 +5,9 @@ A tracker samples the channel every 9 s, so a command goes out with a preamble
 of about 10 s: one sample always hits it. In search mode the tracker listens
 all the time between its frames. Then the command follows an uplink directly,
 with a short preamble.
+
+"Locate" fetches one fresh position: a short search that is stopped again
+as soon as the first new fix arrives. It works while the tracker rests too.
 """
 
 from __future__ import annotations
@@ -27,11 +30,12 @@ MAX_TRIES = 6
 GIVE_UP_S = 300           # searching tracker that is not heard any more
 DUTY_LIMIT_MS = 3600 * 1000 * 9 // 100
 SEARCH_S, SEARCH_INTERVAL_S = 1800, 5
+LOCATE_S = 150           # the tracker ends a locate search by itself after this
 
 
 @dataclass
 class Pending:
-    kind: str             # start | stop | led
+    kind: str             # start | stop | led | locate | locate_stop
     dl_seq: int
     frame: bytes
     created: float
@@ -47,12 +51,32 @@ class Downlink:
         self.pending: dict[int, Pending] = {}
         self.outcome: dict[int, str] = {}      # failed | rejected, until the next request
         self._sent: deque[tuple[float, float]] = deque()
+        # locate per device: (phase, since); phase = locating | updated | no_fix | failed | rejected
+        self.locates: dict[int, tuple[str, float]] = {}
 
     # ------------------------------------------------------------------
     def search(self, device_id: int, on: bool, duration_s: int = SEARCH_S,
                interval_s: int = SEARCH_INTERVAL_S) -> bool:
         cmd = p.Command.search_start(duration_s, interval_s) if on else p.Command.search_stop()
+        with self.lock:
+            self.locates.pop(device_id, None)   # a search takes over
         return self.request(device_id, "start" if on else "stop", cmd)
+
+    def locate(self, device_id: int) -> bool:
+        """One fresh position. False if a search is already running or being started."""
+        with self.lock:
+            job = self.pending.get(device_id)
+            if self._searching(device_id) and device_id not in self.locates or job and job.kind == "start":
+                return False
+            if self.locate_status(device_id) == "locating":
+                return True
+            self.locates[device_id] = ("locating", self.clock())
+        return self.request(device_id, "locate", p.Command.search_start(LOCATE_S, SEARCH_INTERVAL_S))
+
+    def locate_status(self, device_id: int) -> str:
+        """idle | locating | updated | no_fix | failed | rejected"""
+        with self.lock:
+            return self.locates.get(device_id, ("idle", 0))[0]
 
     def request(self, device_id: int, kind: str, cmd: p.Command) -> bool:
         dev = self.db.device(device_id)
@@ -74,21 +98,41 @@ class Downlink:
             job = self.pending.get(device_id)
             if job and job.kind in ("start", "stop"):
                 return "starting" if job.kind == "start" else "stopping"
+            if self.locates.get(device_id, ("idle", 0))[0] == "locating" or job and job.kind == "locate_stop":
+                return "idle"   # a locate is not a search for the user
             return "active" if searching else self.outcome.get(device_id, "idle")
 
     # ------------------------------------------------------------------
     def on_uplink(self, device_id: int, msg) -> None:
         """Call for every accepted frame, right after it arrived."""
+        stop = False
         with self.lock:
+            state = getattr(msg, "state", 0)
+            if (self.locate_status(device_id) == "locating" and isinstance(msg, p.Position)
+                    and state & p.State.FIX_NEW and state & p.State.SEARCH):
+                self.locates[device_id] = ("updated", self.clock())
+                log.info("device %08x: locate got a fix", device_id)
+                stop = True
             job = self.pending.get(device_id)
-            if job is None:
-                return
-            if isinstance(msg, p.CmdAck):
+            if job is not None and isinstance(msg, p.CmdAck):
                 if msg.cmd_seq == job.dl_seq:
                     del self.pending[device_id]
                     if msg.result != p.CmdResult.OK:
-                        self.outcome[device_id] = "rejected"
+                        if job.kind == "locate":
+                            self.locates[device_id] = ("rejected", self.clock())
+                        else:
+                            self.outcome[device_id] = "rejected"
+                    elif job.kind == "locate" and self.locate_status(device_id) == "locating":
+                        self.locates[device_id] = ("locating", self.clock())   # the tracker's window starts now
                     log.info("device %08x: command %s answered: %s", device_id, job.kind, msg.result.name)
+                job = None
+        if stop:
+            self.request(device_id, "locate_stop", p.Command.search_stop())
+            self.on_change()
+            return
+        with self.lock:
+            job = self.pending.get(device_id)
+            if job is None or isinstance(msg, p.CmdAck):
                 return
             if getattr(msg, "state", 0) & p.State.SEARCH:
                 self._send(device_id, job, SHORT_PREAMBLE)
@@ -101,11 +145,19 @@ class Downlink:
                 searching = self._searching(device_id)
                 if job.tries >= MAX_TRIES and now >= job.next_at or now - job.created > GIVE_UP_S:
                     del self.pending[device_id]
-                    self.outcome[device_id] = "failed"
+                    if job.kind == "locate":
+                        self.locates[device_id] = ("failed", now)
+                    elif job.kind != "locate_stop":
+                        self.outcome[device_id] = "failed"
                     log.warning("device %08x: no answer to command %s", device_id, job.kind)
                     changed = True
                 elif not searching and now >= job.next_at:
                     self._send(device_id, job, LONG_PREAMBLE)
+            for device_id, (phase, since) in list(self.locates.items()):
+                if phase == "locating" and device_id not in self.pending and now - since > LOCATE_S + 60:
+                    self.locates[device_id] = ("no_fix", now)
+                    log.info("device %08x: locate ended without a fix", device_id)
+                    changed = True
         if changed:
             self.on_change()
 

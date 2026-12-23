@@ -36,6 +36,7 @@ class App:
                                          cfg.receiver_id, self.frames.put, self.pub.publish_receiver)
         self.core.downlink = Downlink(self.db, self.receiver.send, self.republish_all)
         self.pub.on_search = self.core.set_search
+        self.pub.on_locate = self.core.locate
         self.web = WebServer(cfg.web_host, cfg.web_port, self.core, self.republish_all,
                              lambda: getattr(self.receiver, "status", "?"), cfg.web_allowed_ips)
 

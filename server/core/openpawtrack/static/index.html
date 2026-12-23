@@ -95,6 +95,8 @@ const T = {
         search_start:"Search", search_stop:"Stop search", search_starting:"starting, takes up to a minute",
         search_active:"a position every 5 s, for 30 min", search_stopping:"stopping", search_failed:"no answer from the tracker",
         search_rejected:"refused, battery too low",
+        locate:"Locate now", locate_locating:"fetching a position, up to 3 min", locate_updated:"position updated",
+        locate_no_fix:"no GPS reception", locate_failed:"no answer from the tracker", locate_rejected:"refused, battery too low",
         still:"last motion", today:"Active today", no_animals:"No animals yet. Add a tracker under Trackers." },
   de: { tab_map:"Karte", tab_devices:"Tracker", name:"Name", animal:"Tier", battery:"Akku", signal:"Signal",
         last_seen:"Zuletzt gesehen", add_title:"Tracker hinzufügen", device_id:"Geräte-ID (hex)", add_btn:"Hinzufügen und Schlüssel erzeugen",
@@ -106,6 +108,8 @@ const T = {
         search_start:"Suchen", search_stop:"Suche beenden", search_starting:"startet, dauert bis zu einer Minute",
         search_active:"alle 5 s eine Position, 30 min lang", search_stopping:"wird beendet", search_failed:"keine Antwort vom Tracker",
         search_rejected:"abgelehnt, Akku zu schwach",
+        locate:"Position abrufen", locate_locating:"Position wird abgerufen, bis zu 3 min", locate_updated:"Position aktualisiert",
+        locate_no_fix:"kein GPS-Empfang", locate_failed:"keine Antwort vom Tracker", locate_rejected:"abgelehnt, Akku zu schwach",
         still:"letzte Bewegung", today:"Heute aktiv", no_animals:"Noch keine Tiere. Füge unter „Tracker“ einen Tracker hinzu." },
 };
 const TR = (navigator.language || "en").startsWith("de") ? T.de : T.en;
@@ -167,7 +171,9 @@ async function refresh() {
       <div class="muted">${a.active_device ? TR.active + ": " + esc(a.active_device) : TR.none}</div>
       <div style="margin-top:.35rem">${pills.join("")}</div>
       <div style="margin-top:.35rem"><button class="primary" data-search="${a.animal_id}" data-on="${a.search === "starting" || a.search === "active" ? 0 : 1}">${a.search === "starting" || a.search === "active" ? TR.search_stop : TR.search_start}</button>
-      <span class="muted">${esc(TR["search_" + a.search] || "")}</span></div></div>`);
+      <span class="muted">${esc(TR["search_" + a.search] || "")}</span>
+      <button data-locate="${a.animal_id}" ${a.locate === "locating" || a.search === "starting" || a.search === "active" ? "disabled" : ""}>${TR.locate}</button>
+      <span class="muted">${esc(TR["locate_" + a.locate] || "")}</span></div></div>`);
     if (a.lat == null) continue;
     const ll = [a.lat, a.lon];
     bounds.push(ll);
@@ -188,6 +194,14 @@ async function refresh() {
     try {
       await api("api/search", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ animal_id: +b.dataset.search, on: b.dataset.on === "1" }) });
+    } catch (e) { alert(e.message); }
+    refresh();
+  });
+  document.querySelectorAll("[data-locate]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await api("api/locate", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ animal_id: +b.dataset.locate }) });
     } catch (e) { alert(e.message); }
     refresh();
   });

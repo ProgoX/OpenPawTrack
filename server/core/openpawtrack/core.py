@@ -39,6 +39,7 @@ class AnimalState:
     still_since: int | None = None    # last motion
     active_today_s: int = 0
     search: str = "idle"              # idle | starting | active | stopping | failed | rejected
+    locate: str = "idle"              # idle | locating | updated | no_fix | failed | rejected
 
 
 @dataclass
@@ -278,6 +279,11 @@ class Core:
         device_id = self.tracker_of(animal_id)
         return bool(self.downlink and device_id is not None and self.downlink.search(device_id, on))
 
+    def locate(self, animal_id: int) -> bool:
+        """Fetch one fresh position, also while the tracker rests."""
+        device_id = self.tracker_of(animal_id)
+        return bool(self.downlink and device_id is not None and self.downlink.locate(device_id))
+
     def active_today_s(self, animal_id: int, now: int) -> int:
         start, total = midnight(now), 0
         for d in self.db.query("SELECT device_id FROM device WHERE animal_id = ?", (animal_id,)):
@@ -309,7 +315,8 @@ class Core:
         doing = (dev[0]["mode"] if dev else None, dev[0]["still_since"] if dev else None,
                  self.active_today_s(animal_id, now),
                  self.downlink.status(dev[0]["device_id"], bool(dev[0]["search"]))
-                 if self.downlink and dev else "idle")
+                 if self.downlink and dev else "idle",
+                 self.downlink.locate_status(dev[0]["device_id"]) if self.downlink and dev else "idle")
         if fix:
             f = fix[0]
             return AnimalState(animal_id, a["name"], sel.active, sel.conflict, f["lat_e7"] / 1e7,

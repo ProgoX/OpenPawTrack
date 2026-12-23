@@ -125,6 +125,14 @@ def make_handler(core: Core, on_change, receiver_status):
                 if not core.set_search(animal_id, on):
                     return self._send(409, {"error": "no tracker for this animal"})
                 return self._send(200, {"ok": True})
+            if path == "/api/locate":
+                try:
+                    animal_id = int(self._json_body()["animal_id"])
+                except (KeyError, TypeError, ValueError):
+                    return self._send(400, {"error": "animal_id required"})
+                if not core.locate(animal_id):
+                    return self._send(409, {"error": "no tracker for this animal, or a search is running"})
+                return self._send(200, {"ok": True})
             return self._send(404, {"error": "not found"})
 
         def do_DELETE(self):
