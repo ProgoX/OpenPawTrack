@@ -17,12 +17,19 @@ LOG_MODULE_REGISTER(motion, LOG_LEVEL_INF);
 #define USER_NODE DT_PATH(zephyr_user)
 #define ADDR      0x18
 
+#define REG_CTRL0     0x1E
 #define REG_WHO_AM_I  0x0F
 #define REG_CTRL1     0x20
 #define REG_REFERENCE 0x26
 #define REG_INT1_SRC  0x31
 #define WHO_AM_I      0x33
 #define CTRL1_10HZ_LP 0x2F   /* 10 Hz, low-power mode, X Y Z on */
+/*
+ * The RAK1904 ties SDO/SA0 to GND (address 0x18). The internal pull-up on that
+ * pin is on after power-up (about 20 kOhm), so about 160 uA flow through it all
+ * the time. SDO_PU_DISC (bit 7) cuts it; the other bits must stay 0x10.
+ */
+#define CTRL0_PU_OFF  0x90
 
 #define SETTLE_MS 3000       /* ignore the sensor's own start-up transient */
 
@@ -43,6 +50,7 @@ static int reg_write(uint8_t reg, uint8_t val)
 static int configure(void)
 {
 	static const uint8_t setup[][2] = {
+		{REG_CTRL0, CTRL0_PU_OFF},
 		{REG_CTRL1, CTRL1_10HZ_LP},
 		{0x21, 0x01},   /* CTRL2: high-pass filter for INT1, removes gravity */
 		{0x22, 0x40},   /* CTRL3: INT1 pin shows the motion detector */
@@ -140,7 +148,10 @@ int motion_init(void)
 	int err = i2c_reg_read_byte(i2c, ADDR, REG_WHO_AM_I, &v);
 
 	if (!err && v == WHO_AM_I) {
-		err = reg_write(REG_CTRL1, CTRL1_10HZ_LP);
+		err = reg_write(REG_CTRL0, CTRL0_PU_OFF);
+		if (!err) {
+			err = reg_write(REG_CTRL1, CTRL1_10HZ_LP);
+		}
 	} else if (!err) {
 		err = -ENODEV;
 	}
