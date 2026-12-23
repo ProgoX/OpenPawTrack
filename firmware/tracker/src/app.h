@@ -41,7 +41,8 @@ struct radio_frame {
 	uint8_t data[OPT_MAX_FRAME_LEN];
 };
 int radio_init(void);
-void radio_listen(enum radio_listen mode);   /* resumes by itself after radio_send() */
+void radio_listen(enum radio_listen mode);
+void radio_test_no_listen(bool off);          /* current test: no command listening between cycles */   /* resumes by itself after radio_send() */
 bool radio_get(struct radio_frame *f);
 bool radio_waiting(void);
 int radio_send(const uint8_t *data, size_t len);
@@ -80,6 +81,7 @@ void motion_pause(void);
 void motion_resume(void);
 enum motion_supply motion_supply(void);
 bool motion_active(void);
+int motion_read_reg(uint8_t reg, uint8_t *val);
 bool motion_is_moving(uint32_t threshold_s);   /* true if no sensor is watching */
 uint16_t motion_activity(void);
 uint16_t motion_rest_min(void);

@@ -171,6 +171,11 @@ int motion_init(void)
 	return 0;
 }
 
+int motion_read_reg(uint8_t reg, uint8_t *val)
+{
+	return i2c_reg_read_byte(i2c, ADDR, reg, val);
+}
+
 enum motion_supply motion_supply(void)
 {
 	return supply;

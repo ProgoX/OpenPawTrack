@@ -125,6 +125,27 @@ static int cmd_motion(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "state      %s (rest after %u s)", motion_is_moving(thr) ? "moving" : "resting", thr);
 	shell_print(sh, "activity   %u windows of 5 s, last motion %u min ago", motion_activity(),
 		    motion_rest_min());
+
+	uint8_t ctrl0 = 0, ctrl1 = 0;
+	int e0 = motion_read_reg(0x1E, &ctrl0);
+	int e1 = motion_read_reg(0x20, &ctrl1);
+
+	shell_print(sh, "registers  CTRL_REG0 %s0x%02x (0x90 = pull-up off), CTRL_REG1 %s0x%02x",
+		    e0 ? "error " : "", ctrl0, e1 ? "error " : "", ctrl1);
+	return 0;
+}
+
+static int cmd_listen(const struct shell *sh, size_t argc, char **argv)
+{
+	bool off = !strcmp(argv[1], "off");
+
+	if (!off && strcmp(argv[1], "on")) {
+		shell_error(sh, "opt listen on|off");
+		return -EINVAL;
+	}
+	radio_test_no_listen(off);
+	shell_print(sh, off ? "no command listening between cycles, until the next reboot"
+			    : "listening for commands every 9 s");
 	return 0;
 }
 
@@ -217,6 +238,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(opt_cmds,
 	SHELL_CMD_ARG(search, NULL, "Search mode for s seconds, 0 stops", cmd_search, 2, 0),
 	SHELL_CMD_ARG(usb, NULL, "auto | ignore: act as on battery, for testing", cmd_usb, 2, 0),
 	SHELL_CMD(motion, NULL, "Show the motion sensor", cmd_motion),
+	SHELL_CMD_ARG(listen, NULL, "on | off: listening for commands, for current tests", cmd_listen, 2, 0),
 	SHELL_CMD_ARG(rest, NULL, "Rest after s without motion, for testing (30..86400)", cmd_rest, 2, 0),
 	SHELL_CMD(gps, NULL, "Show the last GPS fix", cmd_gps),
 	SHELL_CMD(send, NULL, "Run a cycle now (GPS fix + send)", cmd_send),

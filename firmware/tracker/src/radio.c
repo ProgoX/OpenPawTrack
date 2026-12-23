@@ -114,8 +114,19 @@ static void start_rx(void)
 	running = listen_mode;
 }
 
+static bool test_no_listen;
+
+void radio_test_no_listen(bool off)
+{
+	test_no_listen = off;
+	radio_listen(off ? RADIO_OFF : RADIO_SAMPLING);
+}
+
 void radio_listen(enum radio_listen mode)
 {
+	if (test_no_listen && mode == RADIO_SAMPLING) {
+		mode = RADIO_OFF;
+	}
 	if (mode == listen_mode && running == mode) {
 		return;
 	}
