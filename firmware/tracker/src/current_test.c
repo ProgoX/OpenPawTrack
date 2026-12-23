@@ -9,6 +9,7 @@
 #include <zephyr/device.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/sys/poweroff.h>
 #include "app.h"
 
 LOG_MODULE_REGISTER(current_test, LOG_LEVEL_INF);
@@ -26,6 +27,24 @@ static void uart0(bool on)
 	ARG_UNUSED(on);
 	LOG_INF("UART0 is not enabled");
 #endif
+}
+
+static void off_fn(struct k_work *work)
+{
+	ARG_UNUSED(work);
+	LOG_INF("System OFF now");
+	gnss_rail(false);
+	radio_test_no_listen(true);  /* the radio goes to sleep */
+	uart0(false);
+	k_msleep(100);
+	sys_poweroff();
+}
+static K_WORK_DELAYABLE_DEFINE(off_work, off_fn);
+
+void ct_poweroff(uint32_t delay_s)
+{
+	k_work_schedule(&off_work, K_SECONDS(delay_s));
+	LOG_INF("System OFF in %u s; wake up with the reset button", delay_s);
 }
 
 void ct_start(void)

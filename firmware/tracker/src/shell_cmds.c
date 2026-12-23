@@ -142,6 +142,19 @@ static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static int cmd_poweroff(const struct shell *sh, size_t argc, char **argv)
+{
+	uint32_t s = strtoul(argv[1], NULL, 10);
+
+	if (s < 10 || s > 3600) {
+		shell_error(sh, "opt poweroff <10..3600 s>");
+		return -EINVAL;
+	}
+	ct_poweroff(s);
+	shell_print(sh, "System OFF in %u s; wake up with the reset button", s);
+	return 0;
+}
+
 static int cmd_listen(const struct shell *sh, size_t argc, char **argv)
 {
 	bool off = !strcmp(argv[1], "off");
@@ -246,6 +259,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(opt_cmds,
 	SHELL_CMD_ARG(usb, NULL, "auto | ignore: act as on battery, for testing", cmd_usb, 2, 0),
 	SHELL_CMD(motion, NULL, "Show the motion sensor", cmd_motion),
 	SHELL_CMD(steps, NULL, "Sleep current test: one variant per rest window", cmd_steps),
+	SHELL_CMD_ARG(poweroff, NULL, "Sleep current test: System OFF in s seconds", cmd_poweroff, 2, 0),
 	SHELL_CMD_ARG(listen, NULL, "on | off: listening for commands, for current tests", cmd_listen, 2, 0),
 	SHELL_CMD_ARG(rest, NULL, "Rest after s without motion, for testing (30..86400)", cmd_rest, 2, 0),
 	SHELL_CMD(gps, NULL, "Show the last GPS fix", cmd_gps),

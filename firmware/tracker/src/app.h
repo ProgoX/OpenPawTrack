@@ -43,7 +43,8 @@ struct radio_frame {
 int radio_init(void);
 void radio_listen(enum radio_listen mode);
 void radio_test_no_listen(bool off);
-void ct_start(void);                          /* sleep current test, see current_test.c */
+void ct_start(void);
+void ct_poweroff(uint32_t delay_s);                          /* sleep current test, see current_test.c */
 int ct_step(void);
 void ct_after_rest(void);          /* current test: no command listening between cycles */   /* resumes by itself after radio_send() */
 bool radio_get(struct radio_frame *f);
