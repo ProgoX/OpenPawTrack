@@ -338,6 +338,7 @@ static void rest(void)
 	send(plain, n, seq);
 	status.rests++;
 	LOG_INF("REST seq %u, %u min without motion, tx %d", seq, min, status.last_tx_err);
+	ct_after_rest();
 	gnss_check_standby();
 }
 

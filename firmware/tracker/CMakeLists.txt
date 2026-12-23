@@ -13,6 +13,7 @@ target_sources(app PRIVATE
   src/store.c
   src/battery.c
   src/shell_cmds.c
+  src/current_test.c
   src/usb_power.c
   src/activity.c
   src/cmd.c

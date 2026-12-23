@@ -135,6 +135,13 @@ static int cmd_motion(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static int cmd_steps(const struct shell *sh, size_t argc, char **argv)
+{
+	ct_start();
+	shell_print(sh, "after each rest report: 1 no listening, 2 also UART0 off, 3 back to normal");
+	return 0;
+}
+
 static int cmd_listen(const struct shell *sh, size_t argc, char **argv)
 {
 	bool off = !strcmp(argv[1], "off");
@@ -238,6 +245,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(opt_cmds,
 	SHELL_CMD_ARG(search, NULL, "Search mode for s seconds, 0 stops", cmd_search, 2, 0),
 	SHELL_CMD_ARG(usb, NULL, "auto | ignore: act as on battery, for testing", cmd_usb, 2, 0),
 	SHELL_CMD(motion, NULL, "Show the motion sensor", cmd_motion),
+	SHELL_CMD(steps, NULL, "Sleep current test: one variant per rest window", cmd_steps),
 	SHELL_CMD_ARG(listen, NULL, "on | off: listening for commands, for current tests", cmd_listen, 2, 0),
 	SHELL_CMD_ARG(rest, NULL, "Rest after s without motion, for testing (30..86400)", cmd_rest, 2, 0),
 	SHELL_CMD(gps, NULL, "Show the last GPS fix", cmd_gps),
